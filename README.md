@@ -20,7 +20,7 @@ The default database is a persistent local SQLite file at `.local/twiggy.sqlite3
 
 ## Connect an MCP client
 
-Obtain a fresh evaluator bearer using the profile endpoint. Each request creates an isolated account, even when the input is identical. Budget is optional and uses rupees. The bearer is valid for 24 hours and scoped to simulated commerce. Run `python -m backend.app prune-expired-evaluators` periodically to clear expired evaluator data.
+Obtain a fresh evaluator bearer using the profile endpoint. Each request creates an isolated account, even when the input is identical. Budget is optional and uses rupees. The bearer is valid for 24 hours and scoped to simulated commerce. The token route accepts bodies up to 8 KiB. Run `python -m backend.app prune-expired-evaluators` periodically to clear expired evaluator data.
 
 ```powershell
 $twiggyEval = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/eval/token' `
@@ -52,10 +52,20 @@ Run the standalone SDK client against the live local process. It sends scripted 
 
 Tracking advances over an accelerated two-minute simulation. Delivery ETA is a separate estimate based on preparation and distance to the simulated city destination. Cancellation is available up to the start of preparation. Allergens use the labels in the official catalogue. They describe listed ingredients and do not cover kitchen cross-contact.
 
-## Prepare a public HTTPS verification
+## Deploy and verify
 
-Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY_DATABASE_URL` through the service's secret store. Run `python -m backend.app migrate` once for the target database and `python -m backend.app seed --dataset /path/to/twiggy_genie_v1.zip` as a setup job with the official archive available. The service uses the host's `PORT` or port 8000.
+Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY_DATABASE_URL` through the service's secret store. Run `python -m backend.app migrate` once for the target database and `python -m backend.app seed --dataset /path/to/twiggy_genie_v1.zip` as a setup job with the official archive mounted read-only. The image runs as UID 10001 and uses the host's `PORT` or port 8000. Docker probes `/healthz` for liveness. Use `/readyz` to route traffic after the database is migrated and the catalogue is seeded.
 
-Configure `TWIGGY_ALLOWED_HOSTS` and, for any browser-based MCP access, `TWIGGY_ALLOWED_ORIGINS`. Use HTTPS at the public edge and forward the public Host header. Configure trusted proxy addresses if relying on the forwarded client address for issuance limits. Schedule the expired-evaluator cleanup. Check `/healthz` and `/readyz` from outside the deployment and run the same script with the HTTPS origin. Repeat Inspector's authenticated list and order flow after an idle period.
+Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_ORIGINS` with the permitted browser origins. Use HTTPS at the public edge and forward the public Host header. Configure trusted proxy addresses if relying on the forwarded client address for issuance limits. Schedule the expired-evaluator cleanup. Check `/healthz` and `/readyz` from outside the deployment and run the same script with the HTTPS origin. Repeat Inspector's authenticated list and order flow after an idle period.
 
-The first milestone covers the catalogue, evaluator tokens and MCP commerce. Web accounts, the V5 frontend and Genie controller, hosted HTTPS, model reservation accounting and the official intent evaluation are later milestones. See [architecture](ARCHITECTURE.md) for the transaction details.
+### Verification on 22 December 2026
+
+| Check | Observed result |
+|---|---|
+| SQLite and PostgreSQL 17.12 | 23 tests passed on each. Coverage includes bearer scope, expiry and revocation, tenant isolation, concurrent placement, both approval deadlines, ₹1,999.99/₹2,000/₹2,000.01, cancellation at the preparation boundary, and exclusion of the eight instruction-bearing catalogue descriptions. |
+| Linux deployment image | Built and ran as UID 10001 with a read-only root filesystem. The image's migration and seed jobs populated PostgreSQL from the official archive. Readiness moved from 503 to 200 after setup. Docker reported healthy at `PORT=8088`, and `pip check` reported no broken requirements. |
+| Independent SDK client over loopback | Four concurrent placement calls returned the same ₹456 receipt and produced one order row. Dairy rejection, cross-tenant denial, repeatable cancellation and the ₹2,052 two-approval flow passed. |
+| Public HTTPS through a temporary no-account tunnel | After a container restart, MCP Inspector 1.0.9 authenticated, listed all 11 tools and retrieved R041/D1003 at ₹228. The JSON tool list supports gzip for clients that request it. A permanent deployment remains a separate step. |
+| Independent Node SDK checkout over public HTTPS | Quoted and placed one D1003 at ₹228, then received the identical receipt on replay. PostgreSQL contained one row for that run. The broader Python SDK smoke passed over loopback. The free relay throttled or disconnected its public attempts. |
+
+The current implementation covers the catalogue, evaluator tokens, MCP commerce and the deployment image. Web accounts, the V5 frontend and Genie controller, model reservation accounting and the official intent evaluation are later milestones. See [architecture](ARCHITECTURE.md) for the transaction details.
