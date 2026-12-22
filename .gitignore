@@ -1,0 +1,8 @@
+/.venv/
+/.deps/
+/.local/
+/data/
+.env
+*.sqlite*
+__pycache__/
+.pytest_cache/
