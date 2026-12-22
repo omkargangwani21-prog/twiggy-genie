@@ -3,10 +3,13 @@ from math import asin, ceil, cos, radians, sin, sqrt
 
 from sqlalchemy import select
 
+from backend.app.constraints import Rules, contains_phrase, minimum, strongest_diet
 from backend.app.contract import (
-    CommerceError, Menu, MenuDish, MenuPage, Restaurant, RestaurantPage, Search, from_paise, to_paise,
+    CommerceError, FindDishes, Menu, MenuDish, MenuPage, Recommendation, Recommendations, Restaurant,
+    RestaurantPage, Search, from_paise, to_paise,
 )
 from backend.app.db import addresses, dishes, profiles, restaurants
+from backend.app.web_tables import order_constraints
 
 
 ALLOWED_DIETS = {
@@ -40,6 +43,20 @@ def eligibility(dish, restaurant, profile) -> tuple[str, str] | None:
     conflicts = allergens.intersection(profile["allergens"])
     if conflicts:
         return "ALLERGEN_CONFLICT", f"The dish contains a listed exclusion: {', '.join(sorted(conflicts))}."
+    rules = profile["rules"]
+    if rules.requested_city and rules.requested_city != profile["city"]:
+        return "DESTINATION_UNCONFIRMED", "Confirm the requested delivery city before choosing food."
+    if rules.unresolved:
+        return "UNRESOLVED_EXCLUSION", "An exclusion needs clarification before choosing food."
+    if rules.cuisine and not contains_phrase(restaurant["cuisine"], rules.cuisine):
+        return "CUISINE_CONFLICT", "The restaurant is outside your current cuisine preference."
+    if not within_budget(dish["price_paise"], rules.unit_max_paise):
+        return "ITEM_BUDGET_EXCEEDED", "The dish exceeds the current per-item limit."
+    if any(contains_phrase(dish["name"], term) for term in rules.excluded_dishes):
+        return "DISH_EXCLUDED", "The dish matches a current exclusion."
+    if ((rules.min_spice is not None and dish["spice_level"] < rules.min_spice)
+        or (rules.max_spice is not None and dish["spice_level"] > rules.max_spice)):
+        return "SPICE_CONFLICT", "The dish is outside your spice limits."
     return None
 
 
@@ -55,7 +72,13 @@ def load_customer(connection, user_id: str, *, lock=False):
     if profile is None:
         raise CommerceError("PROFILE_UNAVAILABLE", "The evaluator profile is no longer available.", "Get a new evaluator token.")
     address = connection.execute(select(addresses).where(addresses.c.user_id == user_id)).mappings().one()
-    return profile, address
+    stored = connection.scalar(select(order_constraints.c.rules).where(order_constraints.c.user_id == user_id))
+    rules = Rules.model_validate(stored or {})
+    effective = dict(profile, rules=rules, destination=address)
+    effective["diet"] = strongest_diet(profile["diet"], rules.diet)
+    effective["allergens"] = sorted(set(profile["allergens"]) | set(rules.allergens))
+    effective["budget_paise"] = minimum(profile["budget_paise"], rules.budget_paise)
+    return effective, address
 
 
 def get_restaurant(connection, restaurant_id: str):
@@ -98,7 +121,9 @@ def search_catalog(connection, profile, address, args: Search) -> RestaurantPage
             continue
         if eligibility(dish, venue, profile) or not within_budget(dish["price_paise"], profile["budget_paise"]):
             continue
-        if not within_budget(dish["price_paise"], max_price) or (args.max_eta_minutes is not None and eta > args.max_eta_minutes):
+        if not within_budget(dish["price_paise"], max_price) or not within_budget(
+            eta, minimum(args.max_eta_minutes, profile["rules"].max_eta_minutes),
+        ):
             continue
         match_priority = 0 if not query or query in terms else 1
         matches[venue["id"]].append((match_priority, eta, dish["price_paise"], dish["id"]))
@@ -148,6 +173,8 @@ def read_menu(connection, profile, address, args: Menu) -> MenuPage:
         reason = conflict[1] if conflict else None
         if reason is None and not within_budget(dish["price_paise"], profile["budget_paise"]):
             reason = "The dish exceeds your current budget."
+        if reason is None and not within_budget(dish["prep_minutes"] + extra_minutes, profile["rules"].max_eta_minutes):
+            reason = "The estimated delivery exceeds your current ETA limit."
         result.append(MenuDish(
             dish_id=dish["id"], name=dish["name"], price=from_paise(dish["price_paise"]),
             veg_type=dish["veg_type"], jain_friendly=dish["jain_friendly"], allergens=dish["allergens"],
@@ -157,4 +184,54 @@ def read_menu(connection, profile, address, args: Menu) -> MenuPage:
     return MenuPage(
         restaurant_id=venue["id"], restaurant_name=venue["name"], is_open=venue["is_open"],
         dishes=result[:page_size], next_cursor=result[page_size - 1].dish_id if len(result) > page_size else None,
+    )
+
+
+def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, cart_lines) -> Recommendations:
+    if args.city is not None and args.city != profile["city"]:
+        raise CommerceError("WRONG_CITY", "The requested city differs from your delivery city.",
+                            "Confirm the new destination in preferences before searching there.")
+    venues_query = select(restaurants).where(restaurants.c.city == profile["city"], restaurants.c.is_open.is_(True))
+    if args.cuisine:
+        venues_query = venues_query.where(restaurants.c.cuisine.icontains(args.cuisine, autoescape=True))
+    venues = {row["id"]: row for row in connection.execute(venues_query).mappings()}
+    travel = {key: travel_minutes(venue, address) for key, venue in venues.items()}
+    dish_query = select(dishes).where(dishes.c.restaurant_id.in_(venues))
+    unit_cap = to_paise(args.max_price)
+    budget, eta_cap = profile["budget_paise"], profile["rules"].max_eta_minutes
+    current = sum(line["price_paise"] * line["quantity"] for line in cart_lines)
+    current_prep = max((line["prep_minutes"] for line in cart_lines), default=0)
+    matches, budget_gaps, eta_gaps = [], [], []
+    term = (args.query or "").strip()
+    for dish in connection.execute(dish_query).mappings():
+        if term and term.casefold() != dish["id"].casefold() and not contains_phrase(dish["name"], term):
+            continue
+        venue = venues[dish["restaurant_id"]]
+        if eligibility(dish, venue, profile) or not within_budget(dish["price_paise"], unit_cap):
+            continue
+        same_cart = cart_venue is not None and cart_venue["id"] == venue["id"]
+        line_total = dish["price_paise"] * args.quantity
+        total = line_total + (current if same_cart else 0)
+        prep = max(dish["prep_minutes"], current_prep) if same_cart else dish["prep_minutes"]
+        eta = prep + travel[venue["id"]]
+        fits_budget, fits_eta = within_budget(total, budget), within_budget(eta, eta_cap)
+        if not fits_budget and fits_eta:
+            budget_gaps.append((total - budget, total))
+        if fits_budget and not fits_eta:
+            eta_gaps.append(eta - eta_cap)
+        if fits_budget and fits_eta:
+            exact = term.casefold() not in {dish["name"].casefold(), dish["id"].casefold()}
+            matches.append(((exact, eta, total, -dish["rating"], dish["id"]), dish, venue, line_total))
+    matches.sort(key=lambda match: match[0])
+    gap, closest_total = min(budget_gaps, default=(None, None)) if not matches else (None, None)
+    return Recommendations(
+        dishes=[Recommendation(
+            dish_id=dish["id"], name=dish["name"], price=from_paise(dish["price_paise"]), veg_type=dish["veg_type"],
+            jain_friendly=dish["jain_friendly"], allergens=dish["allergens"], spice_level=dish["spice_level"],
+            prep_minutes=dish["prep_minutes"], eta_minutes=rank[1], eligible=True, reason=None,
+            restaurant_id=venue["id"], restaurant_name=venue["name"], quantity=args.quantity, total=from_paise(total),
+            rating=dish["rating"],
+        ) for rank, dish, venue, total in matches[:5]],
+        match_count=len(matches), closest_total=from_paise(closest_total), budget_increase=from_paise(gap),
+        extra_eta_minutes=min(eta_gaps, default=None) if not matches else None,
     )

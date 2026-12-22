@@ -26,3 +26,17 @@ PostgreSQL serializes writes to a customer's cart with a profile row lock. SQLit
 Order status and cancellation use an order row lock. The latest recorded status timestamp sets a floor for simulated time. A cancellation rejected after preparation still records the observed stage, so a backward clock correction cannot reopen cancellation after that stage has been observed.
 
 For the walkthrough, trace what happens when you add a second D1003. The cart version changes in the same transaction as the quantity, and the first preview still carries the earlier version. Placement detects the difference before creating an order. After the fresh ₹456 quote is consumed, a retry reads the existing receipt.
+
+## Web sessions and conversation turns
+
+Browser accounts use Argon2id. Session and CSRF digests are stored separately from the catalogue and commerce data. Login replaces the previous session on that browser. An internal MCP grant expires within two minutes and is valid only while its associated browser session is valid. The official MCP client uses the app's fixed loopback address with the configured `PORT`. The controller uses the same Streamable HTTP endpoint as external evaluators.
+
+The controller validates one bounded intent with a strict schema. Deterministic guards inspect explicit commands and restrictions, and the catalogue tool supplies typed facts for recommendations. The policy merges restrictions at the account's cart boundary. Persisted exclusions, active destination, cuisine, spice, ETA and budget limits therefore survive navigation and apply to direct commerce too. A profile update or policy change invalidates existing previews through the profile version.
+
+One turn per account can execute at a time. The database deduplicates client turn IDs and records sanitized SSE events with increasing IDs. Approval references are session-bound and claimed before calling MCP. The original quote and second-stage challenge stay on the server. An interrupted turn eventually expires and supplies a terminal event. It does not automatically replay a write. Use the cart and orders to reconcile an uncertain operation.
+
+## Inference budget
+
+Text extraction requires an explicitly enabled adapter and a matching account, mode, model and rate version with a verified no-overage window. The adapter supplies an upper bound for the complete billed input payload and accepts the maximum billable output count. The ledger uses integer micro-USD and rounds up. It reserves the uncached estimate plus known fixed charges under a database account lock, checking lifetime, screening and per-user limits. Network dispatch happens after that transaction commits.
+
+Reported token usage settles an attempt once. Uncertain usage retains the hold. Usage beyond the reservation or conflicting settlement disables the account pending reconciliation. The default container has no provider wiring. Tests use a synthetic account and test adapter. A future live adapter must verify the deployed tokenizer bound, pricing units, all billable output categories and provider-side overage protection before it is eligible to run.

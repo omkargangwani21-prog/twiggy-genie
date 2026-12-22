@@ -1,0 +1,140 @@
+import re
+from decimal import Decimal
+from typing import Annotated, Literal, get_args
+
+from pydantic import Field
+
+from backend.app.contract import Allergen, City, Diet, Quantity, Rupees, SearchText, Spice, StrictModel, normalize_allergen, to_paise
+
+
+class Rules(StrictModel):
+    allergens: list[Allergen] = Field(default_factory=list, max_length=7)
+    excluded_dishes: list[SearchText] = Field(default_factory=list, max_length=20)
+    unresolved: bool = False
+    diet: Diet | None = None
+    requested_city: City | None = None
+    cuisine: SearchText | None = None
+    budget_paise: Annotated[int, Field(ge=-1, le=99_999_900)] | None = None
+    unit_max_paise: Annotated[int, Field(ge=-1, le=99_999_900)] | None = None
+    min_spice: Spice | None = None
+    max_spice: Spice | None = None
+    max_eta_minutes: Annotated[int, Field(ge=1, le=300)] | None = None
+
+
+class Intent(StrictModel):
+    action: Literal["search", "add", "view_cart", "set_quantity", "remove", "replace", "preview", "stop", "clarify"]
+    dish: SearchText | None = None
+    target: SearchText | None = None
+    cuisine: SearchText | None = None
+    city: City | None = None
+    quantity: Quantity | None = None
+    price_limit: Rupees | None = None
+    price_scope: Literal["total", "each", "unclear"] = "unclear"
+    price_exclusive: bool = False
+    diet: Diet | None = None
+    allergens: list[Allergen] = Field(default_factory=list, max_length=7)
+    excluded_dishes: list[SearchText] = Field(default_factory=list, max_length=12)
+    unknown_allergy: bool = False
+    min_spice: Spice | None = None
+    max_spice: Spice | None = None
+    max_eta_minutes: Annotated[int, Field(ge=1, le=300)] | None = None
+
+
+# Order from least to most restrictive. Jain further narrows vegetarian food.
+DIETS = ("nonveg", "eggetarian", "veg", "jain")
+CITIES = {city.casefold(): city for city in get_args(City)}
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                "ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5}
+QUANTITY_PATTERN = r"\b(\d+|one|two|three|four|five|ek|do|teen|chaar|paanch)\b"
+LIMIT = re.compile(r"\b(under|below|less than|up to|at most|within)\s*(?:₹|rs\.?\s*)?\s*(\d{1,6}(?:\.\d{1,2})?)(?![\d.])")
+EXCLUSION = re.compile(r"\b(?:no|without|avoid|exclude|allergic\s+to)\s+([a-z][a-z _-]{0,80})")
+
+
+def minimum(*values):
+    available = [value for value in values if value is not None]
+    return min(available, default=None)
+
+
+def strongest_diet(*values):
+    return max((value for value in values if value is not None), key=DIETS.index, default=None)
+
+
+def contains_phrase(value, phrase):
+    return bool(re.search(r"(?<!\w)" + re.escape(phrase.casefold()) + r"(?!\w)", value.casefold()))
+
+
+def stop_requested(text):
+    return bool(re.fullmatch(r"\s*(?:nahi\s+ruk(?:o)?|stop|never mind|nevermind|wait|do not order|don't order)[.!\s]*", text.casefold()))
+
+
+def city_from_text(text):
+    return next((city for term, city in CITIES.items() if contains_phrase(text, term)), None)
+
+
+def safety_rules(text):
+    clean = text.casefold()
+    known_tags = set(get_args(Allergen))
+    tags, excluded, unresolved = set(), set(), False
+    for match in EXCLUSION.finditer(clean):
+        for part in re.split(r"\b(?:and|or)\b", match.group(1)):
+            term = re.split(r"\b(?:please|under|for|in|from|today|thanks|but)\b", part, maxsplit=1)[0].strip()
+            if not term or term in {"thanks", "spice", "spicy", "heat"}:
+                continue
+            normalized = normalize_allergen(term)
+            if normalized in known_tags:
+                tags.add(normalized)
+            elif match.group(0).startswith("allergic") or term in {"sesame", "mustard", "fish", "nuts", "legumes"}:
+                unresolved = True
+            else:
+                excluded.add(term)
+    if re.search(r"\ballerg(?:y|ies|ic)\b", clean) and not tags:
+        unresolved = True
+    cap = LIMIT.search(clean)
+    budget = None
+    if cap:
+        value = Decimal(cap.group(2))
+        if value <= 999_999:
+            budget = to_paise(value) - (cap.group(1) in {"under", "below", "less than"})
+    diet = None
+    if contains_phrase(clean, "jain"):
+        diet = "jain"
+    elif (contains_phrase(clean, "vegetarian") or contains_phrase(clean, "veg")) and not re.search(
+        r"\bnon[ -]veg(?:etarian)?\b", clean,
+    ):
+        diet = "veg"
+    elif contains_phrase(clean, "eggetarian"):
+        diet = "eggetarian"
+    no_heat = bool(re.search(r"\b(?:no spice|no heat|not spicy|zero spice)\b", clean))
+    per_item = bool(re.search(r"\b(?:each|per dish|per item|per person)\b", clean))
+    return Rules(allergens=sorted(tags), excluded_dishes=sorted(excluded)[:20], unresolved=unresolved,
+                 requested_city=city_from_text(text), budget_paise=None if per_item else budget,
+                 unit_max_paise=budget if per_item else None, diet=diet, max_spice=0 if no_heat else None)
+
+
+def intent_rules(intent, message):
+    cap = to_paise(intent.price_limit) - intent.price_exclusive if intent.price_limit is not None else None
+    return Rules(
+        allergens=intent.allergens, excluded_dishes=intent.excluded_dishes, unresolved=intent.unknown_allergy,
+        diet=intent.diet, requested_city=city_from_text(message),
+        cuisine=intent.cuisine if intent.cuisine and contains_phrase(message, intent.cuisine) else None,
+        budget_paise=cap if intent.price_scope == "total" else None,
+        unit_max_paise=cap if intent.price_scope == "each" else None,
+        min_spice=intent.min_spice, max_spice=intent.max_spice,
+        max_eta_minutes=intent.max_eta_minutes,
+    )
+
+
+def merge_rules(previous, incoming):
+    names = sorted(set(previous.excluded_dishes) | {name.casefold().strip() for name in incoming.excluded_dishes if name.strip()})
+    min_values = [value for value in (previous.min_spice, incoming.min_spice) if value is not None]
+    return Rules(
+        allergens=sorted(set(previous.allergens) | set(incoming.allergens)),
+        excluded_dishes=names[:20], unresolved=previous.unresolved or incoming.unresolved or len(names) > 20,
+        diet=strongest_diet(previous.diet, incoming.diet),
+        requested_city=incoming.requested_city or previous.requested_city,
+        cuisine=incoming.cuisine or previous.cuisine,
+        budget_paise=minimum(previous.budget_paise, incoming.budget_paise),
+        unit_max_paise=minimum(previous.unit_max_paise, incoming.unit_max_paise),
+        min_spice=max(min_values, default=None), max_spice=minimum(previous.max_spice, incoming.max_spice),
+        max_eta_minutes=minimum(previous.max_eta_minutes, incoming.max_eta_minutes),
+    )

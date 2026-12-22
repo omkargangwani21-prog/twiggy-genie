@@ -1,6 +1,7 @@
 from alembic import context
 
 from backend.app.db import make_engine, metadata
+from backend.app import web_tables
 
 
 def run_migrations(connection):

@@ -37,6 +37,8 @@ TOOLS = MappingProxyType({
                                "Find open restaurants with a dish fitting the current profile and supplied filters.", True),
     "get_menu": Tool(c.Menu, c.MenuPage, "get_menu",
                      "Read original dish IDs, prices, listed allergens, eligibility and estimated delivery.", True),
+    "find_dishes": Tool(c.FindDishes, c.Recommendations, "find_dishes",
+                        "Find matching dishes within the active restrictions and requested portions.", True),
     "add_to_cart": Tool(c.Add, c.Cart, "add_to_cart",
                         "Add eligible portions. Reuse the same request_id and arguments when retrying an uncertain write."),
     "view_cart": Tool(c.Empty, c.Cart, "view_cart", "Read your current cart, exact total and version.", True),
@@ -136,7 +138,7 @@ def make_mcp_service(commerce):
                 await JSONResponse({"detail": "Identity store unavailable."}, status_code=503)(scope, receive, send)
                 return
         if user_id is None:
-            await JSONResponse({"detail": "A valid evaluator bearer is required."}, status_code=401,
+            await JSONResponse({"detail": "A valid MCP bearer is required."}, status_code=401,
                                headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})(scope, receive, send)
             return
         context = mcp_owner.set(user_id)

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service. The first milestone provides evaluator identities and a working Streamable HTTP MCP server backed by the official catalogue. Orders and tracking are simulated. The checkout path runs without model inference.
+Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Manual checkout and evaluator tools run without inference. The chat controller is disabled for text inference in the default app.
 
 ## Run locally
 
@@ -32,6 +32,7 @@ Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` wit
 | Operation | MCP tools |
 |---|---|
 | Browse | `search_restaurants`, `get_menu` |
+| Match a request | `find_dishes` |
 | Edit | `add_to_cart`, `view_cart`, `set_cart_quantity`, `remove_from_cart`, `replace_cart_item` |
 | Checkout | `preview_order`, `place_order` |
 | Follow an order | `track_order`, `cancel_order` |
@@ -52,6 +53,16 @@ Run the standalone SDK client against the live local process. It sends scripted 
 
 Tracking advances over an accelerated two-minute simulation. Delivery ETA is a separate estimate based on preparation and distance to the simulated city destination. Cancellation is available up to the start of preparation. Allergens use the labels in the official catalogue. They describe listed ingredients and do not cover kitchen cross-contact.
 
+## Browser API and chat controller
+
+Use same-origin HTTPS for browser sessions. Send JSON to `POST /api/auth/signup` with `email`, `password` and the same `profile` shape used by the evaluator. Login accepts `email` and `password`. The Secure session cookie is HTTP-only. For writes, send the CSRF value from the login response or the `__Host-twiggy_csrf` cookie in the `X-CSRF-Token` header. Set `TWIGGY_WEB_ORIGINS` to the browser origin. Use `/api/me` for versioned profile edits and `/api/auth/mcp-tokens` to issue, list or revoke personal MCP bearers. The manual cart and order APIs use the same commerce policy as MCP.
+
+Send an owner-scoped `POST /api/chat/turns` request with a unique `client_turn_id` and either `text` or an explicit `action`. Include the returned `conversation_id` on subsequent requests. Read events on `GET /api/chat/turns/{turn_id}/events`, with `Last-Event-ID` when reconnecting. The stream carries actual tool events, recommendations, cart and preview snapshots, text, status, errors and completion. Orders have a separate stream at `GET /api/orders/{order_id}/events`.
+
+The `preview_ready` event supplies an `approval_id` for an explicit user action. Send `{"type":"approve","approval_id":"…"}` in the next turn's `action` after the user reviews the amount. A high-value order produces a separate second reference. A stop action uses `{"type":"stop"}`. Typed model output has no placement or approval field. Conversational restrictions persist across turns and apply to the owner's manual checkout and MCP calls. Use a deliberate, versioned profile edit with `reset_chat_constraints: true` to clear them.
+
+The app factory accepts a test intent adapter. Deterministic tests exercise the actual SDK and server with test-generated proposals and usage. The default container ships without a model adapter or a funded inference account. Unavailable inference emits a chat error while manual commerce remains usable.
+
 ## Deploy and verify
 
 Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY_DATABASE_URL` through the service's secret store. Run `python -m backend.app migrate` once for the target database and `python -m backend.app seed --dataset /path/to/twiggy_genie_v1.zip` as a setup job with the official archive mounted read-only. The image runs as UID 10001 and uses the host's `PORT` or port 8000. Docker probes `/healthz` for liveness. Use `/readyz` to route traffic after the database is migrated and the catalogue is seeded.
@@ -68,4 +79,10 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 | Public HTTPS through a temporary no-account tunnel | After a container restart, MCP Inspector 1.0.9 authenticated, listed all 11 tools and retrieved R041/D1003 at ₹228. The JSON tool list supports gzip for clients that request it. A permanent deployment remains a separate step. |
 | Independent Node SDK checkout over public HTTPS | Quoted and placed one D1003 at ₹228, then received the identical receipt on replay. PostgreSQL contained one row for that run. The broader Python SDK smoke passed over loopback. The free relay throttled or disconnected its public attempts. |
 
-The current implementation covers the catalogue, evaluator tokens, MCP commerce and the deployment image. Web accounts, the V5 frontend and Genie controller, model reservation accounting and the official intent evaluation are later milestones. See [architecture](ARCHITECTURE.md) for the transaction details.
+### Browser and controller verification
+
+- All 44 tests passed on SQLite and PostgreSQL 17.12, including the previous 23. The cases exercise the V5 catalogue, allergy, destination and budget failures, as well as session rotation, approval expiry, ambiguous edits, injected proposals, SSE replay and concurrent inference reservations.
+- The updated image passed `pip check` and the independent, 12-tool MCP smoke against a freshly migrated and seeded PostgreSQL database.
+- Two isolated browser sessions each placed a simulated ₹228 order through a running local Uvicorn process. The controller negotiated MCP over actual loopback HTTP, streamed the approved receipts over SSE, and settled four synthetic reservations. The tests used controlled intent responses.
+
+The browser API, controller, approval controls, SSE and inference ledger are implemented. Live provider verification, permanent hosting, the V5 frontend and the official intent evaluation remain pending. See [architecture](ARCHITECTURE.md) for the transaction details.

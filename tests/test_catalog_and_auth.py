@@ -38,7 +38,7 @@ def test_initialize_and_tool_schemas(client):
     tools = listing.json()["result"]["tools"]
     assert {entry["name"] for entry in tools} == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
-        "track_order", "cancel_order", "set_cart_quantity", "remove_from_cart", "replace_cart_item",
+        "track_order", "cancel_order", "set_cart_quantity", "remove_from_cart", "replace_cart_item", "find_dishes",
     }
     for entry in tools:
         assert entry["inputSchema"]["additionalProperties"] is False

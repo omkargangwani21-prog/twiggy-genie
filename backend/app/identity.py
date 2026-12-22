@@ -8,6 +8,7 @@ from sqlalchemy import delete, exists, func, select
 
 from backend.app.contract import EvalProfile, to_paise
 from backend.app.db import addresses, carts, eval_limits, profiles, restaurants, tokens, transaction, upsert, users
+from backend.app.web_tables import agent_grants, web_sessions
 
 
 TOKEN_LIFETIME = 24 * 60 * 60
@@ -67,10 +68,17 @@ def issue_eval_token(engine, profile: EvalProfile, client: str, now: int) -> str
 
 def resolve_mcp_user(engine, raw: str, now: int) -> str | None:
     with engine.connect() as connection:
-        return connection.scalar(select(tokens.c.user_id).where(
-            tokens.c.digest == digest(raw), tokens.c.scope == SCOPE,
+        key = digest(raw)
+        owner = connection.scalar(select(tokens.c.user_id).where(
+            tokens.c.digest == key, tokens.c.scope == SCOPE,
             tokens.c.expires_at > now, tokens.c.revoked_at.is_(None),
         ))
+        if owner is not None:
+            return owner
+        return connection.scalar(select(web_sessions.c.user_id).join(
+            agent_grants, agent_grants.c.session_digest == web_sessions.c.digest,
+        ).where(agent_grants.c.digest == key, agent_grants.c.expires_at > now,
+                web_sessions.c.expires_at > now, web_sessions.c.revoked_at.is_(None)))
 
 
 def prune_expired_evaluators(engine, now: int | None = None) -> int:

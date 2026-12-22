@@ -84,6 +84,14 @@ class Menu(StrictModel):
         return self
 
 
+class FindDishes(StrictModel):
+    query: SearchText | None = None
+    city: City | None = None
+    cuisine: SearchText | None = None
+    quantity: Quantity = 1
+    max_price: Rupees | None = None
+
+
 class Versioned(StrictModel):
     expected_version: Version | None = None
 
@@ -157,6 +165,22 @@ class MenuPage(StrictModel):
     is_open: bool
     dishes: list[MenuDish]
     next_cursor: DishId | None
+
+
+class Recommendation(MenuDish):
+    restaurant_id: RestaurantId
+    restaurant_name: str
+    quantity: Quantity
+    total: Amount
+    rating: float
+
+
+class Recommendations(StrictModel):
+    dishes: list[Recommendation]
+    match_count: int
+    closest_total: Amount | None
+    budget_increase: Amount | None
+    extra_eta_minutes: int | None
 
 
 class CartItem(StrictModel):

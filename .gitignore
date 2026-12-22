@@ -1,5 +1,6 @@
 /.venv/
 /.deps/
+/.web-deps/
 /.local/
 /data/
 .env

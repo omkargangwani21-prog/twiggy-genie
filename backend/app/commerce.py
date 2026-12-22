@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from backend.app import contract as c
 from backend.app.catalog import (
-    eligibility, get_dish, get_restaurant, load_customer, read_menu, search_catalog,
+    eligibility, find_dishes, get_dish, get_restaurant, load_customer, read_menu, search_catalog,
     travel_minutes, within_budget,
 )
 from backend.app.db import (
@@ -69,6 +69,10 @@ def _cart_warnings(venue, lines, profile):
             warnings.append((conflict[0], f'{line["name"]}: {conflict[1]}'))
     if not within_budget(_total(lines), profile["budget_paise"]):
         warnings.append(("BUDGET_EXCEEDED", "The order exceeds your current budget."))
+    if lines and profile["rules"].max_eta_minutes is not None:
+        eta = max(line["prep_minutes"] for line in lines) + travel_minutes(venue, profile["destination"])
+        if eta > profile["rules"].max_eta_minutes:
+            warnings.append(("ETA_EXCEEDED", "Estimated delivery exceeds your current ETA limit."))
     return warnings
 
 
@@ -83,7 +87,8 @@ def _cart_result(cart, venue, lines, profile):
     total = c.from_paise(_total(lines))
     return c.Cart(
         cart_id=cart["id"], version=cart["version"], restaurant_id=cart["restaurant_id"],
-        items=_cart_items(lines), subtotal=total, total=total, budget=c.from_paise(profile["budget_paise"]),
+        items=_cart_items(lines), subtotal=total, total=total,
+        budget=c.from_paise(max(0, profile["budget_paise"]) if profile["budget_paise"] is not None else None),
         warnings=[message for _, message in _cart_warnings(venue, lines, profile)],
     )
 
@@ -119,6 +124,13 @@ class Commerce:
         with transaction(self.engine) as connection:
             profile, address = load_customer(connection, owner)
             return read_menu(connection, profile, address, args)
+
+    def find_dishes(self, owner, args: c.FindDishes):
+        with transaction(self.engine, write=True) as connection:
+            profile, address = load_customer(connection, owner, lock=True)
+            cart = _active_cart(connection, owner)
+            venue, lines = _venue_and_lines(connection, cart)
+            return find_dishes(connection, profile, address, args, cart_venue=venue, cart_lines=lines)
 
     def view_cart(self, owner, _: c.Empty):
         with transaction(self.engine, write=True) as connection:
