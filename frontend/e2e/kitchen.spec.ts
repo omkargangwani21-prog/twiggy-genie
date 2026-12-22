@@ -1,0 +1,223 @@
+import { test, expect, type Page } from "@playwright/test";
+const button = (p: Page, name: string | RegExp) =>
+  p.getByRole("button", { name, exact: typeof name === "string" });
+const click = async (p: Page, name: string | RegExp) =>
+  button(p, name).first().click();
+const ready = async (p: Page) => {
+  await expect(p.locator(".progress")).toHaveCount(0);
+};
+async function signup(p: Page, id: string, manual = false) {
+  await p.goto(manual ? "http://127.0.0.1:8732/" : "/");
+  await click(p, "Create an account");
+  await p.getByLabel("Email").fill(id + "@example.test");
+  await p.getByLabel("Password").fill("only for local testing");
+  await click(p, "Create account");
+  await expect(
+    p.getByText(manual ? /Manual search/ : /Test adapter/),
+  ).toBeVisible();
+  await ready(p);
+  await expect(button(p, /Add .*D1003/)).toBeVisible();
+}
+async function ask(p: Page, s: string) {
+  const input = p.getByLabel("Ask Genie");
+  await input.fill(s);
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await ready(p);
+}
+test("responsive kitchen, keyboard, loading, recovery, history and cancellation", async ({
+  page: p,
+}, info) => {
+  await signup(p, "manual", true);
+  for (const [width, height] of [
+    [1440, 900],
+    [1366, 768],
+    [1024, 768],
+    [920, 700],
+    [768, 1024],
+    [375, 812],
+    [390, 844],
+    [320, 640],
+    [320, 360],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await expect
+      .poll(() => p.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    for (const loc of [
+      p.locator(".bar"),
+      button(p, /Bag ·/),
+      button(p, "Jeera Rice"),
+    ])
+      await expect(loc).toBeInViewport();
+    if (height >= 640) await expect(button(p, /Add .*D1003/)).toBeInViewport();
+    if ([320, 1440].includes(width))
+      await p.screenshot({
+        path: info.outputPath(width + "-" + height + ".png"),
+      });
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click(p, "Dark theme");
+  await p.reload();
+  await expect(button(p, "Light theme")).toBeVisible();
+  await p.route("**/api/cart/items", (route) => route.abort(), { times: 1 });
+  await click(p, /Add .*D1003/);
+  await expect(p.getByRole("alert")).toBeVisible();
+  await click(p, "Refresh bag & menu");
+  await ready(p);
+  let release: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await p.route(
+    "**/api/cart/items",
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await click(p, /Add .*D1003/);
+  await expect(p.locator(".progress")).toBeVisible();
+  release!();
+  await expect(button(p, "Bag · 1")).toBeVisible();
+  await expect(p.getByLabel("Search dishes")).toBeFocused();
+  await click(p, "Bag · 1");
+  await click(p, "Increase Kadai Paneer");
+  await expect(p.getByRole("dialog")).toContainText("₹456");
+  await click(p, "Review order");
+  await expect(p.getByRole("heading", { name: "Review order" })).toBeFocused();
+  await p.keyboard.press("Tab");
+  await expect(button(p, "Close")).toBeFocused();
+  await p.keyboard.press("Shift+Tab");
+  await expect(button(p, "Back to bag")).toBeFocused();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("heading", { name: "Your bag" })).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(p.getByRole("dialog")).toHaveCount(0);
+  await click(p, "Bag · 2");
+  await click(p, "Review order");
+  await click(p, /Place order · ₹456/);
+  await click(p, "Cancel order");
+  await expect(p.getByText(/CANCELLED/)).toBeVisible();
+  await click(p, "All orders");
+  await expect(button(p, /Add again/)).toBeVisible();
+  await p.keyboard.press("Escape");
+  await click(p, "Preferences");
+  await p.getByLabel("dairy").check();
+  await click(p, "Save preferences");
+  await ready(p);
+  await click(p, "Orders");
+  await click(p, /Add again/);
+  await expect(p.getByRole("alert")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await ready(p);
+  await click(p, "Preferences");
+  await click(p, "Sign out");
+  await p.getByLabel("Email").fill("manual@example.test");
+  await p.getByLabel("Password").fill("only for local testing");
+  await click(p, "Sign in");
+  await expect(button(p, "Bag · 0")).toBeVisible();
+});
+test("MCP recommendation, no match, persistent conflict and removal", async ({
+  page: p,
+}) => {
+  await signup(p, "rules");
+  await ask(p, "Egg fried rice please");
+  await expect(p.getByText(/No matches/)).toBeVisible();
+  await expect(p.getByLabel("Ask Genie")).toBeFocused();
+  await ask(p, "Kadai Paneer please");
+  await expect(p.locator("article").first()).toContainText("Kadai Paneer");
+  await p.locator("summary").click();
+  await expect(p.getByText("find_dishes · complete").first()).toBeVisible();
+  await ask(p, "add D1003");
+  await ask(p, "No dairy");
+  await expect(p.locator("aside .warn")).toContainText("Kadai Paneer");
+  await click(p, "Full menu");
+  await p.reload();
+  await expect(button(p, "Bag · 1")).toBeVisible();
+  await ready(p);
+  await click(p, "Bag · 1");
+  await expect(button(p, "Review order")).toBeDisabled();
+  await click(p, "Remove Kadai Paneer");
+  await expect(p.getByText("Your bag is empty.")).toBeVisible();
+});
+test("mobile chat, corrected approval, explicit second stage and back", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 640 });
+  await signup(p, "high");
+  await ask(p, "add D1003");
+  await ask(p, "Review");
+  await expect(button(p, /Place order · ₹228/)).toBeVisible();
+  await p.keyboard.press("Escape");
+  await ask(p, "haan, lekin do kar do");
+  await expect(button(p, /Place order · ₹456/)).toBeVisible();
+  await p.getByRole("dialog").getByText("Stop checkout").click();
+  await ready(p);
+  await expect(button(p, "Stop checkout")).toBeInViewport();
+  await ask(p, "make it 9");
+  await ask(p, "Review");
+  await click(p, /Approve total · ₹2,052/);
+  await expect(button(p, /Confirm again/)).toBeVisible();
+  await click(p, "Back to review");
+  await click(p, /Approve total/);
+  await click(p, /Confirm again/);
+  await expect(p.getByText(/PLACED ·/)).toBeVisible();
+  await click(p, "All orders");
+  await expect(button(p, "Track order")).toHaveCount(1);
+});
+test("stale quote after a second tab edits, fresh review and double approval", async ({
+  page: p,
+  context,
+}) => {
+  await signup(p, "stale");
+  await ask(p, "add D1003");
+  await ask(p, "Review");
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(button(second, "Bag · 1")).toBeVisible();
+  await ready(second);
+  await click(second, "Bag · 1");
+  await click(second, "Increase Kadai Paneer");
+  await expect(second.getByRole("dialog")).toContainText("₹456");
+  await click(p, /Place order · ₹228/);
+  await expect(p.getByRole("alert")).toContainText(/changed|approval/i);
+  await ready(p);
+  await p.keyboard.press("Escape");
+  await expect(p.getByRole("dialog")).toHaveCount(0);
+  await expect(button(p, "Bag · 2")).toBeVisible();
+  await ask(p, "make it 9");
+  await ask(p, "Review");
+  await click(p, /Approve total/);
+  await click(p, /Confirm again/);
+  await expect(p.getByText(/PLACED ·/)).toBeVisible();
+  await click(p, "All orders");
+  await expect(button(p, "Track order")).toHaveCount(1);
+});
+test.describe("200% equivalent reflow", () => {
+  test.use({
+    viewport: { width: 320, height: 360 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+  });
+  test("short viewport, recovery after adapter error and manual search", async ({
+    page: p,
+  }) => {
+    await signup(p, "short");
+    await ask(p, "unsupported fixture");
+    await expect(p.getByRole("alert")).toBeVisible();
+    await p.getByLabel("Ask Genie").focus();
+    await expect(p.getByLabel("Ask Genie")).toBeInViewport();
+    await expect(button(p, "Bag · 0")).toBeInViewport();
+    await click(p, "Full menu");
+    await click(p, /Add .*D1003/);
+    await ready(p);
+    await click(p, "Bag · 1");
+    await click(p, "Review order");
+    await expect(button(p, /Place order · ₹228/)).toBeVisible();
+    await expect
+      .poll(() =>
+        p.locator("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth),
+      )
+      .toBeTruthy();
+  });
+});

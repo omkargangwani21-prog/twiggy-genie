@@ -1,0 +1,361 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Mic,
+  Plus,
+  X,
+  Utensils,
+  Soup,
+  Wheat,
+  IceCreamBowl,
+} from "lucide-react";
+import {
+  api,
+  money,
+  problem,
+  type Profile,
+  type Dish,
+  type Tracking,
+} from "./api";
+export const chef = <img className="chef" src="/assets/chef.svg" alt="" />;
+export const brand = (
+  <span className="brand">
+    twiggy <em>genie</em>
+  </span>
+);
+export function Modal({
+  children,
+  close,
+  title,
+}: {
+  children: ReactNode;
+  close: () => void;
+  title: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    ref.current?.querySelector("h2")?.focus();
+  }, [title]);
+  return (
+    <dialog
+      ref={ref}
+      onKeyDown={(e) => {
+        if (e.key !== "Tab") return;
+        const nodes = e.currentTarget.querySelectorAll<HTMLElement>(
+          "button:enabled,input:enabled,select:enabled",
+        );
+        const first = nodes[0],
+          last = nodes[nodes.length - 1];
+        if (e.shiftKey && e.target === first) {
+          e.preventDefault();
+          last.focus();
+        }
+        if (!e.shiftKey && e.target === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      aria-labelledby="title"
+    >
+      <div className="row">
+        <h2 id="title" tabIndex={-1}>
+          {title}
+        </h2>
+        <button className="end" aria-label="Close" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+export function Fields({ profile }: { profile?: Profile }) {
+  return (
+    <>
+      <div className="row">
+        <label>
+          City
+          <select name="city" defaultValue={profile?.city || "Pune"}>
+            {[
+              "Pune",
+              "Bengaluru",
+              "Chennai",
+              "Delhi",
+              "Hyderabad",
+              "Mumbai",
+            ].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Diet
+          <select name="diet" defaultValue={profile?.diet || "veg"}>
+            {["veg", "jain", "eggetarian", "nonveg"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Order limit in ₹ (optional)
+        <input
+          name="budget"
+          defaultValue={profile?.budget ?? ""}
+          type="number"
+          min="0"
+          max="999999"
+          step=".01"
+        />
+      </label>
+      <fieldset>
+        <legend>Exclude listed allergens</legend>
+        <div className="wrap">
+          {[
+            "dairy",
+            "egg",
+            "gluten",
+            "peanut",
+            "shellfish",
+            "soy",
+            "tree_nut",
+          ].map((x) => (
+            <label key={x}>
+              <input
+                type="checkbox"
+                name="allergens"
+                value={x}
+                defaultChecked={profile?.allergens.includes(x)}
+              />
+              {x.replace("_", " ")}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p>
+        Only listed ingredients are checked. Cross-contact and unlisted
+        allergens are unknown.
+      </p>
+    </>
+  );
+}
+export function preferences(f: FormData) {
+  return {
+    city: f.get("city"),
+    diet: f.get("diet"),
+    allergens: f.getAll("allergens"),
+    budget: f.get("budget") || null,
+  };
+}
+export function rules(p: Profile) {
+  return Object.entries(p.constraints)
+    .filter(([, v]) => v != null && v !== false && String(v) !== "")
+    .map(([k, v]) => {
+      if (k.endsWith("_paise"))
+        return (
+          (k === "budget_paise" ? "Order ≤ " : "Each ≤ ") +
+          money(Number(v) / 100)
+        );
+      if (k === "unresolved") return "Unknown exclusion — please clarify";
+      return (
+        k.replaceAll("_", " ") +
+        " · " +
+        String(v).replaceAll(", ", ",").replaceAll(",", ", ")
+      );
+    })
+    .join(" / ");
+}
+const photo = ["Kadai Paneer", "Chole Bhature", "Dal Makhani", "Jeera Rice"];
+export function priority(d: Dish) {
+  const n = photo.indexOf(d.name);
+  return n < 0 ? 4 : n;
+}
+export function Cards({
+  dishes,
+  add,
+  busy,
+}: {
+  dishes: Dish[];
+  add: (dish: Dish) => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="grid">
+      {dishes.map((d) => {
+        const i = priority(d),
+          qty = d.quantity || 1,
+          Icon = /rice|bread|roti|naan/i.test(d.name)
+            ? Wheat
+            : /dal|soup|curry/i.test(d.name)
+              ? Soup
+              : /ice cream|halwa/i.test(d.name)
+                ? IceCreamBowl
+                : Utensils;
+        return (
+          <article key={d.dish_id}>
+            <div className={"food f" + i}>
+              {i === 4 && <Icon size={50} aria-hidden />}
+              <button
+                aria-label={"Add " + qty + " × " + d.name + " " + d.dish_id}
+                aria-disabled={busy}
+                onClick={() => add(d)}
+              >
+                <Plus />
+              </button>
+            </div>
+            <div className="row">
+              <h3>
+                {qty > 1 ? qty + " × " : ""}
+                {d.name}
+              </h3>
+              <b className="end">{money(qty * d.price)}</b>
+            </div>
+            <p>
+              {d.restaurant_name && d.restaurant_name + " · "}
+              {d.dish_id} · {d.veg_type} · {d.eta_minutes} min
+            </p>
+            <p>
+              Spice {d.spice_level}/5 ·{" "}
+              {d.allergens.length
+                ? "Contains " + d.allergens.join(", ")
+                : "No allergens listed"}
+            </p>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+type Speech = {
+  start(): void;
+  abort(): void;
+  lang: string;
+  onresult: (event: { results: { transcript: string }[][] }) => void;
+  onerror: () => void;
+  onend: () => void;
+};
+export function Voice({ transcript }: { transcript: (s: string) => void }) {
+  const active = useRef<Speech | null>(null);
+  const [status, set] = useState("");
+  useEffect(() => () => active.current?.abort(), []);
+  const w = window as unknown as Record<string, new () => Speech>;
+  const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition;
+  if (!Recognition) return null;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Dictate an editable message"
+        title="Dictate with browser speech recognition"
+        onClick={() => {
+          if (active.current) {
+            active.current.abort();
+            return;
+          }
+          const mic = new Recognition();
+          active.current = mic;
+          mic.lang = "en-IN";
+          mic.onresult = (e) =>
+            transcript(e.results[0][0].transcript.slice(0, 1000));
+          mic.onerror = () => set("Voice unavailable. Please type.");
+          mic.onend = () => {
+            active.current = null;
+            set((s) => (s === "Listening…" ? "" : s));
+          };
+          try {
+            mic.start();
+            set("Listening…");
+          } catch {
+            mic.onerror();
+            mic.onend();
+          }
+        }}
+      >
+        <Mic size={20} />
+      </button>
+      {status && (
+        <span role="status" className="voice">
+          {status}
+        </span>
+      )}
+    </>
+  );
+}
+export function Tracker({ id }: { id: string }) {
+  const [data, update] = useState<Tracking>(),
+    [err, error] = useState(""),
+    [attempt, retry] = useState(0),
+    [busy, wait] = useState(false);
+  useEffect(() => {
+    const source = new EventSource("/api/orders/" + id + "/events");
+    source.addEventListener("order_status", (e) => {
+      const t: Tracking = JSON.parse(e.data);
+      update(t);
+      error("");
+      if (["CANCELLED", "DELIVERED"].includes(t.status)) source.close();
+    });
+    source.onopen = () => error("");
+    source.onerror = () =>
+      error(
+        source.readyState === 2 ? "Tracking disconnected." : "Reconnecting…",
+      );
+    return () => source.close();
+  }, [id, attempt]);
+  return (
+    <>
+      <p>Simulated delivery · #{id.slice(0, 8)}</p>
+      {err && (
+        <p role="alert">
+          {err}{" "}
+          <button onClick={() => retry((n) => n + 1)}>Retry tracking</button>
+        </p>
+      )}
+      {data ? (
+        <>
+          <ol>
+            {data.timeline.map((t) => (
+              <li key={t.status}>
+                {t.status.replaceAll("_", " ")} ·{" "}
+                {new Date(t.at).toLocaleTimeString()}
+              </li>
+            ))}
+          </ol>
+          {!["CANCELLED", "DELIVERED"].includes(data.status) && (
+            <p>Estimated delivery · {data.eta_minutes} min</p>
+          )}
+          {data.can_cancel ? (
+            <button
+              className="pill"
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                try {
+                  await api("/orders/" + id + "/cancel", {});
+                  retry((n) => n + 1);
+                } catch (e) {
+                  error(problem(e));
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              Cancel order
+            </button>
+          ) : (
+            <p>Cancellation closed</p>
+          )}
+        </>
+      ) : (
+        <p>Loading timeline…</p>
+      )}
+    </>
+  );
+}

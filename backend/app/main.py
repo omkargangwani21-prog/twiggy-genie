@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import RequestBodyLimitMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -105,6 +107,21 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
         return JSONResponse({"token": raw}, headers={"Cache-Control": "no-store"})
 
     app.include_router(web_router)
+
+    @app.get("/api/capabilities")
+    def capabilities():
+        # Only controlled test adapters are available in this build.
+        testing = inference_enabled and getattr(intent_adapter, "mode", None) == "test"
+        return {"inference": "test" if testing else "off"}
+
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if (dist / "index.html").is_file():
+        @app.get("/", include_in_schema=False)
+        def index():
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+
+        app.mount("/assets", StaticFiles(directory=dist / "assets"))
+
     app.mount("/", mcp_transport, name="mcp")
     return app
 

@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app import browser, contract as c
 from backend.app.catalog import load_customer
-from backend.app.db import addresses, orders, profiles, tokens, transaction
+from backend.app.db import addresses, order_items, orders, profiles, tokens, transaction
 from backend.app.identity import SCOPE, timestamp
 from backend.app.turns import enqueue, get_turn_events, TurnRequest
 from backend.app.web_tables import conversations, order_constraints, turns
@@ -219,8 +219,12 @@ def place(args: c.Place, request: Request, session: WriteSession):
 def order_list(request: Request, session: ReadSession):
     with request.app.state.commerce.engine.connect() as connection:
         rows = connection.execute(select(orders).where(orders.c.user_id == session.owner)
-                                  .order_by(orders.c.placed_at.desc(), orders.c.id).limit(50)).mappings()
-        return [{"order_id": o["id"], "total": c.from_paise(o["total_paise"]), "placed_at": timestamp(o["placed_at"])}
+                                  .order_by(orders.c.placed_at.desc(), orders.c.id).limit(50)).mappings().all()
+        lines = {o["id"]: [] for o in rows}
+        for item in connection.execute(select(order_items).where(order_items.c.order_id.in_(list(lines)))).mappings():
+            lines[item["order_id"]].append({key: item[key] for key in ("dish_id", "name", "quantity")})
+        return [{"order_id": o["id"], "items": lines[o["id"]], "total": c.from_paise(o["total_paise"]),
+                 "placed_at": timestamp(o["placed_at"])}
                 for o in rows]
 
 

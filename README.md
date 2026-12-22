@@ -2,6 +2,20 @@
 
 Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Manual checkout and evaluator tools run without inference. The chat controller is disabled for text inference in the default app.
 
+## React kitchen
+
+The Docker image builds the React frontend and serves it at `/` from FastAPI.
+Use the same HTTPS origin for the browser, API and event streams. Set
+`TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
+
+For local browser tests, install the Python development requirements and set
+`TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with
+`npm ci` in `frontend`, then run `npm test` from that directory. Playwright
+uses Edge by default. The fixtures start on loopback ports 8731 and 8732 with
+disposable SQLite databases. Port 8731 uses scripted intent extraction and the
+real MCP transport. Port 8732 runs with inference disabled and exercises manual
+commerce. The built app labels its current mode.
+
 ## Run locally
 
 Use Python 3.12. Run the commands from this repository. Get the [official Twiggy Genie v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) and set `TWIGGY_DATASET` to its path. The seed command verifies the archive checksum and original IDs before writing. Keep the ZIP unmodified.
@@ -85,4 +99,4 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 - The updated image passed `pip check` and the independent, 12-tool MCP smoke against a freshly migrated and seeded PostgreSQL database.
 - Two isolated browser sessions each placed a simulated ₹228 order through a running local Uvicorn process. The controller negotiated MCP over actual loopback HTTP, streamed the approved receipts over SSE, and settled four synthetic reservations. The tests used controlled intent responses.
 
-The browser API, controller, approval controls, SSE and inference ledger are implemented. Live provider verification, permanent hosting, the V5 frontend and the official intent evaluation remain pending. See [architecture](ARCHITECTURE.md) for the transaction details.
+The browser API, React kitchen, controller, approval controls, SSE and inference ledger are implemented. Live provider verification, permanent hosting and the official intent evaluation remain pending. See [architecture](ARCHITECTURE.md) for the transaction details.
