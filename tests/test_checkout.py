@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app import commerce
 from backend.app.db import addresses, dishes, order_events, order_items, orders, profiles, transaction
 from backend.app.main import create_app
 from backend.app.seed import seed_database
@@ -125,6 +126,48 @@ def test_expired_superseded_and_repriced_quote(client, engine, clock):
         connection.execute(dishes.update().where(dishes.c.id == "D1003").values(price_paise=22_801))
     tool(client, actor, "place_order", "STALE_PREVIEW", confirmation_id=third["confirmation_id"])
     assert rows(engine, orders) == []
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_approval_expiry_during_catalogue_read(client, engine, clock, monkeypatch, extra):
+    actor = issue(client)
+    tool(client, actor, "add_to_cart", dish_id="D1003", quantity=9 if extra else 1)
+    quote = tool(client, actor, "preview_order")
+    args = {"confirmation_id": quote["confirmation_id"]}
+    if extra:
+        challenge = tool(client, actor, "place_order", "EXTRA_CONFIRMATION_REQUIRED", **args)
+        args["high_value_confirmation_id"] = challenge["high_value_confirmation_id"]
+        clock.seconds += 119
+    else:
+        clock.seconds += 299
+    read_catalogue = commerce._venue_and_lines
+
+    def complete_at_expiry(*args, **kwargs):
+        result = read_catalogue(*args, **kwargs)
+        clock.seconds += 1
+        return result
+
+    monkeypatch.setattr(commerce, "_venue_and_lines", complete_at_expiry)
+    tool(client, actor, "place_order", "INVALID_EXTRA_CONFIRMATION" if extra else "EXPIRED_PREVIEW", **args)
+    assert rows(engine, orders) == []
+
+
+@pytest.mark.parametrize("first_observation", ["track", "cancel"])
+def test_preparation_persists_when_clock_moves_back(client, clock, engine, first_observation):
+    actor = issue(client)
+    tool(client, actor, "add_to_cart", dish_id="D1003")
+    preview = tool(client, actor, "preview_order")
+    receipt = tool(client, actor, "place_order", confirmation_id=preview["confirmation_id"])
+    order = {"order_id": receipt["order_id"]}
+    clock.seconds += 25
+    if first_observation == "track":
+        assert tool(client, actor, "track_order", **order)["status"] == "PREPARING"
+    else:
+        tool(client, actor, "cancel_order", "CANCELLATION_CLOSED", **order)
+    clock.seconds -= 15
+    tool(client, actor, "cancel_order", "CANCELLATION_CLOSED", **order)
+    assert tool(client, actor, "track_order", **order)["status"] == "PREPARING"
+    assert rows(engine, orders)[0]["cancelled_at"] is None
 
 
 def test_cancel_boundary_and_terminal_after_app_restart(dataset, client, engine, clock):

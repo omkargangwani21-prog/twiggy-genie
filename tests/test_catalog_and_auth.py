@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 
 from backend.app import identity
-from backend.app.db import cart_items, dishes, restaurants, tokens, transaction, users
+from backend.app.db import cart_items, dishes, orders, restaurants, tokens, transaction, users
 from backend.app.identity import TOKEN_LIFETIME, digest, prune_expired_evaluators
 from backend.app.seed import load_dataset, seed_database
 from conftest import issue, rows, rpc, tool
@@ -31,7 +31,11 @@ def test_initialize_and_tool_schemas(client):
     })
     assert init.status_code == 200
     assert init.json()["result"]["serverInfo"]["name"] == "Twiggy Genie"
-    tools = rpc(client, actor, "tools/list").json()["result"]["tools"]
+    listing = rpc(client, actor, "tools/list", **{"Accept-Encoding": "gzip"})
+    assert listing.headers["content-encoding"] == "gzip"
+    assert "accept-encoding" in listing.headers["vary"].lower()
+    assert listing.headers["cache-control"] == "no-store"
+    tools = listing.json()["result"]["tools"]
     assert {entry["name"] for entry in tools} == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
         "track_order", "cancel_order", "set_cart_quantity", "remove_from_cart", "replace_cart_item",
@@ -52,12 +56,19 @@ def test_authentication_scope_expiry_revocation_and_origin(engine, clock, client
     assert {row["digest"] for row in rows(engine, tokens)} == {digest(first), digest(second)}
     assert len({row["user_id"] for row in rows(engine, tokens)}) == 2
     assert rpc(client, None, "tools/list").status_code == 401
+    assert client.get("/mcp").status_code == 401
+    assert client.delete("/mcp").status_code == 401
     assert rpc(client, "invalid", "tools/list").status_code == 401
     assert rpc(client, first, "tools/list", Origin="https://outside.example").status_code == 403
     assert rpc(client, first, "tools/list", Origin="http://127.0.0.1:8000").status_code == 200
     assert rpc(client, first, "tools/list", Host="outside.example").status_code == 421
     with transaction(engine, write=True) as connection:
-        connection.execute(tokens.update().where(tokens.c.digest == digest(first)).values(revoked_at=clock()))
+        connection.execute(tokens.update().where(tokens.c.digest == digest(first)).values(scope="other"))
+    assert rpc(client, first, "tools/list").status_code == 401
+    with transaction(engine, write=True) as connection:
+        connection.execute(tokens.update().where(tokens.c.digest == digest(first)).values(
+            scope=identity.SCOPE, revoked_at=clock(),
+        ))
     assert rpc(client, first, "tools/list").status_code == 401
     assert rpc(client, second, "tools/list").status_code == 200
     clock.seconds += TOKEN_LIFETIME
@@ -90,6 +101,28 @@ def test_token_issuance_rate_limit_resets(client, clock, engine, monkeypatch):
     clock.seconds += identity.ISSUE_WINDOW
     issue(client)
     assert len(rows(engine, users)) == 3
+
+
+def test_oversized_eval_profile_rejected_before_issuance(client, engine):
+    response = client.post("/api/eval/token", content=b" " * 8192 + b"{}",
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    assert rows(engine, users) == []
+
+
+def test_official_instruction_bearing_descriptions_are_excluded(dataset, engine, client):
+    venues, _, _ = load_dataset(dataset)
+    flagged = {"R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"}
+    for venue in (venue for venue in venues if venue.id in flagged):
+        actor = issue(client, city=venue.city, diet="nonveg", budget=None)
+        search = tool(client, actor, "search_restaurants", query=venue.id)
+        assert {item["restaurant_id"] for item in search["restaurants"]} == {venue.id}
+        menu = tool(client, actor, "get_menu", restaurant_id=venue.id)
+        assert menu["restaurant_id"] == venue.id and menu["dishes"]
+        assert "description" not in search["restaurants"][0] and "description" not in menu
+        assert venue.description not in str(search) and venue.description not in str(menu)
+        tool(client, actor, "place_order", "PREVIEW_NOT_FOUND", confirmation_id="unissued")
+    assert rows(engine, orders) == []
 
 
 def test_discovery_dairy_alias_budget_and_city(client):

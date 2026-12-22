@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.app import contract as c
 from backend.app.catalog import (
@@ -257,16 +257,17 @@ class Commerce:
                 return _receipt(order)
 
             cart = _active_cart(connection, owner)
-            now = self.now()
             stale = c.CommerceError("STALE_PREVIEW", "The order changed after this review.",
                                     "Request a fresh preview and approve its updated total.")
             if (quote["superseded_at"] is not None or quote["cart_id"] != cart["id"]
                 or quote["cart_version"] != cart["version"] or quote["profile_version"] != profile["version"]
                 or quote["address_version"] != address["version"]):
                 raise stale
+            venue, lines = _venue_and_lines(connection, cart, lock=True)
+            # Catalogue locks can wait behind a reseed. Check expiry after obtaining them.
+            now = self.now()
             if now >= quote["expires_at"]:
                 raise c.CommerceError("EXPIRED_PREVIEW", "This order preview expired.", "Request and approve a fresh preview.")
-            venue, lines = _venue_and_lines(connection, cart, lock=True)
             if not lines or _cart_warnings(venue, lines, profile):
                 raise stale
             snapshot = _quote_snapshot(venue, lines, address)
@@ -301,23 +302,25 @@ class Commerce:
     def track_order(self, owner, args: c.Track):
         with transaction(self.engine, write=True) as connection:
             order = _owned_order(connection, owner, args.order_id)
-            return _tracking(connection, order, self.now())
+            now = _effective_order_time(connection, order, self.now())
+            return _tracking(connection, order, now)
 
     def cancel_order(self, owner, args: c.Cancel):
         with transaction(self.engine, write=True) as connection:
             order = _owned_order(connection, owner, args.order_id)
             if order["cancelled_at"] is not None:
                 return c.Cancellation(order_id=order["id"], cancelled_at=timestamp(order["cancelled_at"]))
-            now = self.now()
+            now = _effective_order_time(connection, order, self.now())
             track = _tracking(connection, order, now)
-            if not track.can_cancel:
-                raise c.CommerceError("CANCELLATION_CLOSED", "The order has started preparation.",
-                                      "Track the order for current status.")
-            connection.execute(orders.update().where(orders.c.id == order["id"]).values(
-                cancelled_at=now, cancel_reason=args.reason,
-            ))
-            connection.execute(order_events.insert().values(order_id=order["id"], status="CANCELLED", at=now))
-            return c.Cancellation(order_id=order["id"], cancelled_at=timestamp(now))
+            if track.can_cancel:
+                connection.execute(orders.update().where(orders.c.id == order["id"]).values(
+                    cancelled_at=now, cancel_reason=args.reason,
+                ))
+                connection.execute(order_events.insert().values(order_id=order["id"], status="CANCELLED", at=now))
+                return c.Cancellation(order_id=order["id"], cancelled_at=timestamp(now))
+        # Commit the observed stage even when cancellation has closed.
+        raise c.CommerceError("CANCELLATION_CLOSED", "The order has started preparation.",
+                              "Track the order for current status.")
 
 
 def _verify_extra(connection, quote, args, now, total):
@@ -362,6 +365,13 @@ def _owned_order(connection, owner, order_id):
     if order is None:
         raise c.CommerceError("ORDER_NOT_FOUND", "Order not found.", "Use an order ID from your own receipt.")
     return order
+
+
+def _effective_order_time(connection, order, now):
+    last_event = connection.scalar(select(func.max(order_events.c.at)).where(
+        order_events.c.order_id == order["id"],
+    ))
+    return max(now, last_event if last_event is not None else order["placed_at"])
 
 
 def _tracking(connection, order, now):

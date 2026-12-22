@@ -19,6 +19,7 @@ async def evaluator(origin, *, allergens=()):
         auth.raise_for_status()
         issued = auth.json()
         assert set(issued) == {"token"} and issued["token"]
+        assert auth.headers["Cache-Control"] == "no-store"
         http.headers["Authorization"] = f"Bearer {issued['token']}"
         async with streamable_http_client(f"{origin}/mcp", http_client=http) as (reader, writer):
             async with ClientSession(reader, writer, read_timeout_seconds=30) as session:
@@ -39,6 +40,11 @@ async def invoke(session, name, *, error=None, **arguments):
 
 
 async def smoke(origin):
+    async with httpx2.AsyncClient(timeout=30) as http:
+        for path in ("/healthz", "/readyz"):
+            response = await http.get(f"{origin}{path}")
+            response.raise_for_status()
+        assert (await http.get(f"{origin}/mcp")).status_code == 401
     async with evaluator(origin) as first, evaluator(origin) as second:
         tools = (await first.list_tools()).tools
         names = {entry.name for entry in tools}
@@ -63,14 +69,20 @@ async def smoke(origin):
         await invoke(first, "place_order", error="STALE_PREVIEW", confirmation_id=quote["confirmation_id"])
         updated_quote = await invoke(first, "preview_order", expected_version=changed["version"])
         assert updated_quote["total"] == 456
-        receipt = await invoke(first, "place_order", confirmation_id=updated_quote["confirmation_id"])
-        repeat = await invoke(first, "place_order", confirmation_id=updated_quote["confirmation_id"])
-        assert repeat == receipt and receipt["total"] == 456
+        receipts = await asyncio.gather(*[
+            invoke(first, "place_order", confirmation_id=updated_quote["confirmation_id"])
+            for _ in range(4)
+        ])
+        receipt = receipts[0]
+        assert all(repeat == receipt for repeat in receipts) and receipt["total"] == 456
         order_id = receipt["order_id"]
         tracking = await invoke(first, "track_order", order_id=order_id)
         assert tracking["timeline"][0]["status"] == "PLACED"
         await invoke(second, "track_order", error="ORDER_NOT_FOUND", order_id=order_id)
         await invoke(second, "cancel_order", error="ORDER_NOT_FOUND", order_id=order_id)
+        cancelled = await invoke(first, "cancel_order", order_id=order_id)
+        assert cancelled["status"] == "CANCELLED"
+        assert (await invoke(first, "cancel_order", order_id=order_id)) == cancelled
 
     async with evaluator(origin, allergens=["dairy"]) as dairy_free:
         await invoke(dairy_free, "add_to_cart", error="ALLERGEN_CONFLICT", dish_id="D1003")
@@ -88,8 +100,8 @@ async def smoke(origin):
         assert receipt["total"] == 2052
     print(json.dumps({
         "mcp_tools": len(tools), "restaurant": "R041", "dish": "D1003",
-        "stale_preview_total": 228, "placed_total": 456, "repeat_receipt": "same",
-        "tenant_isolation": "verified", "dairy": "blocked", "two_approval_total": 2052,
+        "stale_preview_total": 228, "placed_total": 456, "concurrent_receipts": len(receipts),
+        "tenant_isolation": "verified", "cancellation": "verified", "dairy": "blocked", "two_approval_total": 2052,
     }))
 
 

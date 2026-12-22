@@ -2,14 +2,24 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from mcp.server.transport_security import RequestBodyLimitMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.gzip import GZipMiddleware
 
 from backend.app.commerce import Commerce
 from backend.app.contract import EvalProfile
 from backend.app.db import dishes, make_engine, restaurants
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.mcp_api import make_mcp_service
+
+
+class EvalBodyLimit(RequestBodyLimitMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/eval/token":
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 def create_app(engine=None, now=None):
@@ -28,6 +38,8 @@ def create_app(engine=None, now=None):
                 engine.dispose()
 
     app = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan, redirect_slashes=False)
+    app.add_middleware(EvalBodyLimit, max_body_size=8 * 1024)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.get("/healthz")
     def health():
