@@ -68,6 +68,7 @@ class InferenceGate:
     def __init__(self, engine, now, adapter=None, *, enabled=False, bucket="normal"):
         self.engine, self.now, self.adapter, self.enabled = engine, now, adapter, enabled
         self.bucket = bucket
+        self.intent_observer = None
 
     def available(self):
         """Advisory UI check. The locked reservation remains mandatory for every call."""
@@ -105,6 +106,8 @@ class InferenceGate:
             if adapter.mode == "live":
                 if not adapter.verified(account, now, bucket) or bound != adapter.config.input_cap:
                     raise InferenceUnavailable("The verified provider settings require review.")
+                if hasattr(adapter, "delay") and adapter.delay(connection, now):
+                    raise InferenceUnavailable("Groq Free quota is cooling down. Try again shortly.")
                 if connection.scalar(select(ledger.c.attempt_id).where(
                     ledger.c.account_id == account["id"], ledger.c.settled_micro.is_(None),
                     ledger.c.created_at <= now - 60,
@@ -188,4 +191,7 @@ class InferenceGate:
             raise InferenceUnavailable("Inference did not complete. Its reservation is being retained.") from None
         if len(reply.intent_json) > 8192:
             raise InferenceUnavailable("The intent response exceeded its size limit.")
-        return Intent.model_validate_json(reply.intent_json, strict=True)
+        intent = Intent.model_validate_json(reply.intent_json, strict=True)
+        if self.intent_observer:
+            self.intent_observer(intent)
+        return intent

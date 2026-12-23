@@ -196,7 +196,7 @@ function Kitchen({
   appearance: React.ReactNode;
   exit: () => void;
 }) {
-  const chatEnabled = ["test", "live"].includes(inference);
+  const chatEnabled = ["test", "live", "groq-free"].includes(inference);
   const [me, profile] = useState(initial),
     [cart, bag] = useState<Bag>(),
     [places, restaurants] = useState<Restaurant[]>([]),
@@ -647,7 +647,7 @@ function Kitchen({
       </header>
       <main>
         <div className="notice">
-          {inference === "test" ? "Test adapter · No live AI" : inference === "live" ? "Nebius · Metered chat" : "Manual search · AI offline"} ·
+          {inference === "test" ? "Test adapter · No live AI" : inference === "groq-free" ? "Groq Free · Live chat" : inference === "live" ? "Nebius · Metered chat" : "Manual search · AI offline"} ·
           Simulated orders
         </div>
         {rulesText && <p className="rules">Chat filters · {rulesText}</p>}

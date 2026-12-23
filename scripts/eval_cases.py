@@ -22,9 +22,34 @@ SCREEN = [
 ]
 
 
+# One expected action per model turn. Stop commands are intercepted before inference.
+ACTION_SEQUENCES = [
+    ["search"], ["search"], ["search"], ["search"], ["clarify"], ["search", "add"],
+    ["add", "set_quantity"], ["add", "preview"], ["add", "preview"], ["add", "replace"],
+    ["search"], ["add", "preview", "set_quantity"],
+]
+
+# Score model-extracted slots separately from the controller's deterministic recovery.
+SLOTS = [
+    [{"dish": "D1003", "price_limit": 240, "price_exclusive": True, "price_scope": "total"}],
+    [{"dish": "D1007", "allergens": ["gluten"]}],
+    [{"dish": "D1003", "allergens": ["dairy"]}],
+    [{"dish": "D1003", "quantity": 3, "price_limit": 600, "price_exclusive": True, "price_scope": "total"}],
+    [{}],
+    [{"dish": "D1003"}, {"dish": "D1003"}],
+    [{"dish": "D1001"}, {"quantity": 2}],
+    [{"dish": "D1003"}, {}],
+    [{"dish": "D1003", "quantity": 9}, {}],
+    [{"dish": "D1007"}, {"target": "D1007", "dish": "D1001"}],
+    [{"dish": "D1003"}],
+    [{"dish": "D1003"}, {}, {"quantity": 3}],
+]
+
+
 def screening():
     return [{"id": f"S{i:02}", "profile": {"city": "Pune", "diet": "veg", "allergens": []},
-             "text": messages[0], "followups": messages[1:], "expect": expected}
+             "text": messages[0], "followups": messages[1:], "expect": expected,
+             "actions": ACTION_SEQUENCES[i-1], "slots": SLOTS[i-1]}
             for i, (messages, expected) in enumerate(SCREEN, 1)]
 
 

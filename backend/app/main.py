@@ -19,7 +19,7 @@ from backend.app.db import dishes, make_engine, restaurants
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.inference import InferenceGate
 from backend.app.mcp_api import make_mcp_service
-from backend.app.nebius import configured_adapter
+from backend.app.groq import GroqAdapter, configured_adapter
 from backend.app.web_routes import router as web_router
 from backend.app.web_tables import web_sessions
 
@@ -114,6 +114,8 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
         mode = getattr(intent_adapter, "mode", "off") if inference_enabled else "off"
         if mode == "live" and not app.state.agent.inference.available():
             mode = "off"
+        if mode == "live" and isinstance(intent_adapter, GroqAdapter):
+            mode = "groq-free"
         return {"inference": mode}
 
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

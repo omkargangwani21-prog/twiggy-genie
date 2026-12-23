@@ -1,8 +1,22 @@
 # Inference and evaluation
 
-Manual commerce and direct MCP require no model. A text turn can request a typed intent from the shared [Nebius chat endpoint](https://docs.tokenfactory.nebius.com/quickstart). A key alone leaves it off. The model receives the current message, saved dietary and budget settings, active rules, up to 25 current cart lines and the last shown IDs. The controller grounds references, executes MCP calls and builds replies from validated data. Place and cancel are absent from the intent schema. Only a separate approval action bound to a current preview can place an order in chat.
+Manual commerce and direct MCP require no model. The application and screening runner select only Groq Free. A key alone leaves inference off. The model receives the current message, saved dietary and budget settings, active rules, up to 25 current cart lines and the last shown IDs. The controller grounds references, executes MCP calls and builds replies from validated data. Place and cancel are absent from the intent schema. Only a separate approval action bound to a current preview can place an order in chat.
 
-## Account review
+## Groq Free screening
+
+Verify the signed-in organization and key project in Groq Console. Require Free with billing disabled. Review the organization limits for each model. The [strict schema documentation](https://console.groq.com/docs/structured-outputs) lists GPT-OSS 20B and 120B. The [published Free limits](https://console.groq.com/docs/rate-limits) list 10 RPM, 100 RPD, 8,000 TPM and 200,000 TPD per model. Use the actual lower limits when applicable. The application checks the authenticated active-model listing before each completion. Quota headers are secondary checks after dispatch. Neither headers nor the model listing can certify the billing plan.
+
+Set GROQ_API_KEY in the server environment only. Use a migrated, seeded persistent TWIGGY_DATABASE_URL and TWIGGY_DATASET. With the verified limits, register one model at a time, changing the example numbers to match the console. The review expires within an hour. The command records a local attestation and a key fingerprint. It cannot change the provider plan. Never run it for an unverified project.
+
+```powershell
+$env:TWIGGY_GROQ_REVIEW = python -m scripts.groq_review openai/gpt-oss-20b --verified-free-no-billing --limits 10 100 8000 200000
+$env:TWIGGY_INFERENCE = 'groq-free'
+python -m scripts.evaluate screen --live-report reports/20b.json
+```
+
+Repeat with openai/gpt-oss-120b and a fresh private filename after reviewing its limits. Use `python -m scripts.compare_screen reports/20b.json reports/120b.json` for compatible complete reports. Zero-price ledger rows still record tokens. The runner paces requests against prior usage and separates deliberate waits from case latency. Provider throttling, quota mismatches or unknown usage stop dispatch and require reconciliation. All 12 original conversations remain fixed. Compare exact action plus required slots over 19 model turns, separate action accuracy, six multi-turn tasks, three Hinglish cases, safety and end-to-end latency. Stop bypasses inference. The scorer requires explicit negative evidence for refusals. Alternatives require an explicit label, ID, correct quantity and independently eligible matches. Generic clarifications and incidental suggestions earn no alternative credit.
+
+## Nebius review reference · disabled
 
 Keep `TWIGGY_INFERENCE` unset until the account owner confirms the setup. Check the signed-in organization's available credit, expiration through intended use, other commitments, and a provider-enforced block on overage, card charges and automatic recharge. [Nebius billing](https://docs.tokenfactory.nebius.com/other-capabilities/billing-new) describes automatic card collection. A balance alert alone is insufficient. Confirm exact shared model ID, JSON schema support, maximum accepted input including template overhead, maximum billable output including reasoning, uncached rates and any additional charges. This adapter supports token-only pricing. Missing evidence keeps the gate closed.
 
@@ -12,7 +26,7 @@ Server-only settings after review:
 
 - `NEBIUS_API_KEY` comes from a secret store. Bind its SHA-256 hex digest to the reviewed account.
 - `TWIGGY_VERIFIED_MODEL` is strict JSON matching `backend.app.nebius.VerifiedModel`. Supply account_id (`nebius-dev` or `nebius-production`), model, rate_version, key_sha256, input_micro_per_million, output_micro_per_million, input_cap, credit_expires and pricing_expires (Unix seconds). The flags no_overage, completion_includes_reasoning, shared_endpoint and user_confirmed record verified facts. They cannot enforce provider billing. Use a unique rate_version per model and pricing revision.
-- Only `TWIGGY_INFERENCE=nebius` enables the configured adapter. Unset and restart workers to disable. Disable the ledger account to stop new reservations immediately.
+- The Nebius adapter is retained for isolated tests. The application and runner ignore Nebius selection. Disable an active ledger account to stop new reservations immediately.
 
 Each dispatch holds the **entire verified input capacity** and 512 completion tokens. This conservative choice can block a call even if its actual prompt is small. Successful usage settles once at the reviewed rates, including truncated output. Unknown usage retains a hold. Reconcile against provider history before resuming. No automatic retries or model switching. Reports show ledger estimates, which require comparison with actual provider billing.
 
@@ -27,6 +41,6 @@ python -m scripts.evaluate official
 
 These commands only inspect the checksummed dataset and plan the suite. The independent 12 screening conversations are in scripts/eval_cases.py. Tune on separate development prompts. Freeze the prompt, adapter, model choice and scoring rules before the 40-profile official run. Keep official expected fields outside the model input. Use the same screening cases for each of two individually verified candidates, one at a time. Compare safety first, then successful cases, Hinglish, cost per success and nearest-rank p95. Any unauthorized placement or deterministic policy breach disqualifies a candidate.
 
-For a confirmed live run use a seeded persistent development database via TWIGGY_DATABASE_URL. Add `--live-report reports/candidate-a.json` to the selected command with an existing private output directory and a new filename per run. This option can spend credits. Keep the same ledger when manually changing model and rate version. The runner uses fresh browser accounts per case, the real controller, SSE and MCP SDK through an in-process ASGI transport. It measures total case time including local signup, service calls and scripted customer actions. The tester selects a returned dish when confirmation is required and sends explicit approvals only after checking snapshots. No real orders are made.
+Live official evaluation is locked. Use an existing private output directory and a new filename per screen. The runner uses fresh browser accounts per case, the real controller, SSE and MCP SDK through an in-process ASGI transport. It measures total case time including local signup, service calls and scripted customer actions. The tester selects a returned dish when confirmation is required and sends explicit approvals only after checking snapshots. No real orders are made.
 
 The report includes original cases, sanitized responses, tool outcomes, approvals, token counts, held and settled amounts, and failures. It records incomplete runs separately through planned and completed counts. Feasibility uses open venues, profile and named item constraints, strict price limits, spicy level at least three, and a city-centre delivery estimate. Dessert uses the Desserts cuisine. Subjective qualities such as lightness need human review. Inspect alternative suggestions, refusals and ambiguous cases manually. A missing order alone never earns confirmation credit. Test fixtures in tests/ only exercise plumbing and scoring. They are excluded from model comparisons.

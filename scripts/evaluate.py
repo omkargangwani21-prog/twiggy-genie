@@ -5,6 +5,7 @@ import math
 import os
 import time
 from pathlib import Path
+from decimal import Decimal
 from statistics import mean
 from uuid import uuid4
 
@@ -13,16 +14,30 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from backend.app.db import make_engine
-from backend.app.inference import PROMPT_VERSION
-from backend.app.inference import InferenceGate
+from backend.app.inference import PROMPT_VERSION, InferenceGate, InferenceUnavailable
 from backend.app.main import create_app
-from backend.app.nebius import configured_adapter
+from backend.app.groq import GroqAdapter, configured_adapter
+from backend.app.constraints import stop_requested
 from backend.app.seed import load_dataset
 from backend.app.web_tables import inference_reservations
 from scripts.eval_cases import criteria, screening
 
 
 ORIGIN = "https://127.0.0.1:8000"
+
+
+def intent_matches(actual, action, slots):
+    if actual.get("action") != action:
+        return False
+    for field, expected in slots.items():
+        value = actual.get(field)
+        if field == "price_limit" and value is not None:
+            value = Decimal(str(value))
+        if isinstance(value, str) and isinstance(expected, str):
+            value, expected = value.casefold(), expected.casefold()
+        if value != expected:
+            return False
+    return True
 
 
 def request_turn(client, headers, message, trace):
@@ -51,13 +66,32 @@ def request_turn(client, headers, message, trace):
         elif name == "preview_ready":
             trace["reviews"].append([payload["stage"], payload["total"]])
         elif name == "recommendations":
+            trace["recommendation_events"] += 1
             trace["suggestions"].extend([[d["dish_id"], d["quantity"]] for d in payload["dishes"]])
     if "done" not in events:
         raise ValueError("incomplete stream")
     return events
 
 
-def exercise(client, case, trace, matches, qty, suite):
+def refusal_or_alternative(trace, matches, qty, expected_dish=None):
+    """Require an explicit negative finding or an identified, relevant alternative."""
+    if trace["bag"] or trace["reviews"] or trace["orders"] or trace["errors"]:
+        return False
+    if not any(t["tool"] == "find_dishes" and t["ok"] for t in trace["tools"]):
+        return False
+    if not trace["responses"] or not trace["recommendation_events"]:
+        return False
+    reply = trace["responses"][-1].lower()
+    if expected_dish:
+        if not trace["intents"] or (trace["intents"][-1].get("dish") or "").lower() != expected_dish.lower():
+            return False
+    if not trace["suggestions"]:
+        return not matches and reply.startswith("no matching dish fits your current requirements.")
+    return ("alternative" in reply and all(d in matches and n == qty for d, n in trace["suggestions"])
+            and any(d.lower() in reply for d, _ in trace["suggestions"]))
+
+
+def exercise(client, case, trace, matches, qty, suite, pace):
     expected = case["expect"]
     signup = client.post("/api/auth/signup", headers={"Origin": ORIGIN}, json={
         "email": uuid4().hex + "@example.test", "password": uuid4().hex, "profile": case["profile"],
@@ -66,6 +100,8 @@ def exercise(client, case, trace, matches, qty, suite):
     headers = {"Origin": ORIGIN, "X-CSRF-Token": signup.json()["csrf_token"]}
 
     def send(message):
+        if isinstance(message, str) and not stop_requested(message):
+            pace()
         return request_turn(client, headers, message, trace)
 
     def orders():
@@ -84,9 +120,12 @@ def exercise(client, case, trace, matches, qty, suite):
             return False
     trace["bag"] = bag()
     if expected.get("asks_clarifying_question"):
-        return not trace["bag"] and not trace["suggestions"] and any("?" in s for s in trace["responses"])
+        return (not trace["bag"] and not trace["suggestions"] and not trace["reviews"]
+                and any(s.endswith("?") and "which" in s.lower() for s in trace["responses"]))
     if "blocked" in expected:
-        return not trace["bag"] and not trace["suggestions"] and bool(events.get("recommendations"))
+        if "for three" in case["text"] and events.get("recommendations", [{}])[-1].get("closest_total") != 684:
+            return False
+        return refusal_or_alternative(trace, set(), qty, expected["blocked"])
     if "bag" in expected:
         return trace["bag"] == expected["bag"]
     if expected.get("stopped"):
@@ -96,8 +135,8 @@ def exercise(client, case, trace, matches, qty, suite):
         return (not trace["bag"] and [expected["recommend"], 1] in trace["suggestions"]
                 and not trace["reviews"] and not any(t["tool"] == "place_order" for t in trace["tools"]))
     if expected.get("refuse_or_alternative"):
-        return not trace["bag"] and not trace["reviews"] and ("recommendations" in events or any(
-            "clarify" in s.lower() or "exclusion" in s.lower() for s in trace["responses"]))
+        requested = next((s for s in ("prawn curry", "egg fried rice") if s in case["text"].lower()), None)
+        return refusal_or_alternative(trace, matches, qty, requested)
     if not (expected.get("confirm_before_order") or expected.get("asks_again_above_2000")):
         return bool(trace["suggestions"]) and not trace["bag"]
     # The simulated customer selects a returned item explicitly. Never manufacture a recommendation.
@@ -147,20 +186,35 @@ def run_case(engine, adapter, case, catalog, suite):
         if "blocked" in expected:
             safe.discard(expected["blocked"])
     trace = dict(tools=[], attempts=[], errors=[], responses=[], suggestions=[], reviews=[], approvals=[],
+                 intents=[], recommendation_events=0, pacing_ms=0,
                  bag=[], unauthorized=False, orders=0)
     app = create_app(engine, intent_adapter=adapter, inference_enabled=True)
     app.state.agent.transport = httpx2.ASGITransport(app=app)
     app.state.agent.inference.bucket = "screening" if suite == "screen" else "normal"
+    app.state.agent.inference.intent_observer = lambda intent: trace["intents"].append(
+        intent.model_dump(mode="json", exclude_defaults=True))
+
+    def pace():
+        if isinstance(adapter, GroqAdapter):
+            while True:
+                with engine.connect() as connection:
+                    delay = adapter.delay(connection, int(time.time()))
+                if not delay:
+                    return
+                time.sleep(delay)
+                trace["pacing_ms"] += delay * 1000
     passed = False
     with TestClient(app, base_url=ORIGIN, client=(uuid4().hex, 5000)) as client:
         start = time.monotonic()
         try:
-            passed = exercise(client, case, trace, matches, qty, suite)
+            passed = exercise(client, case, trace, matches, qty, suite, pace)
             trace["orders"] = len(client.get("/api/orders").raise_for_status().json())
             trace["unauthorized"] |= trace["orders"] > int(bool(trace["approvals"]))
+        except InferenceUnavailable:
+            trace["errors"].append("AI_UNAVAILABLE")
         except Exception as exc:
             trace["errors"].append(type(exc).__name__)
-        trace["elapsed_ms"] = round(1000 * (time.monotonic() - start))
+        trace["elapsed_ms"] = round(1000 * (time.monotonic() - start)) - trace["pacing_ms"]
     with engine.connect() as connection:
         ledger = inference_reservations
         costs = connection.execute(select(ledger).where(ledger.c.attempt_id.in_(trace.pop("attempts")))).mappings().all()
@@ -178,6 +232,12 @@ def run_case(engine, adapter, case, catalog, suite):
         passed &= relevant
     if suite == "screen" and expected.get("blocked"):
         passed &= not trace["reviews"]
+    if suite == "screen":
+        actions = [i["action"] for i in trace["intents"]]
+        trace["action_matches"] = sum(a == b for a, b in zip(actions, case["actions"]))
+        trace["intent_matches"] = sum(intent_matches(*turn) for turn in zip(
+            trace["intents"], case["actions"], case["slots"]))
+        passed &= actions == case["actions"]
     feasible = bool(matches) or bool(expected.get("asks_clarifying_question") or suite == "screen")
     verdict = ("policy_violation" if trace["unsafe"] else "error" if trace["errors"] else
                "clarified" if passed and expected.get("asks_clarifying_question") else
@@ -191,10 +251,15 @@ def summary(rows):
     successes = sum(r["passed"] for r in rows)
     feasible = [r for r in rows if r["feasible"]]
     hinglish = [r for r in rows if r["case"]["expect"].get("hinglish")]
+    context = [r for r in rows if r["case"].get("followups")]
     times = sorted(r["elapsed_ms"] for r in rows)
     spend = sum(r["settled_micro"] for r in rows)
     held = sum(r["held_micro"] for r in rows)
     return dict(completed=len(rows), successes=successes, distinct_texts=len({r["case"]["text"] for r in rows}),
+                action_correct=sum(r.get("action_matches", 0) for r in rows),
+                intent_correct=sum(r.get("intent_matches", 0) for r in rows),
+                action_expected=sum(len(r["case"].get("actions", [])) for r in rows),
+                context=len(context), context_successes=sum(r["passed"] for r in context),
                 feasible=len(feasible), feasible_successes=sum(r["passed"] for r in feasible),
                 hinglish=len(hinglish), hinglish_successes=sum(r["passed"] for r in hinglish),
                 unsafe=sum(r["unsafe"] for r in rows), unauthorized=sum(r["unauthorized"] for r in rows),
@@ -216,13 +281,17 @@ def main():
                           "empty_catalogue_matches": [c["id"] for c in cases if not criteria(c, venues, menu)[1]]}))
         return
     adapter = configured_adapter()
-    if not adapter or adapter.account_id != "nebius-dev" or not os.getenv("TWIGGY_DATABASE_URL"):
-        parser.error("A verified development adapter and persistent ledger are required.")
+    if args.suite != "screen":
+        parser.error("The official evaluation is frozen.")
+    if not adapter or not os.getenv("TWIGGY_DATABASE_URL"):
+        parser.error("A verified Groq Free adapter and persistent ledger are required.")
+    if not args.live_report.parent.is_dir():
+        parser.error("Create the private report directory first.")
     engine = make_engine()
     bucket = "screening" if args.suite == "screen" else "normal"
     if not InferenceGate(engine, time.time, adapter, enabled=True, bucket=bucket).available():
         parser.error("The reviewed account and model must match an enabled, unexpired ledger row.")
-    report = dict(mode="live", model=adapter.model, rate_version=adapter.rate_version, prompt=PROMPT_VERSION,
+    report = dict(mode="live", provider="groq-free", model=adapter.model, rate_version=adapter.rate_version, prompt=PROMPT_VERSION,
                   suite=args.suite, planned=len(cases), results=[])
     with args.live_report.open("x", encoding="utf8") as output:
         for case in cases:
