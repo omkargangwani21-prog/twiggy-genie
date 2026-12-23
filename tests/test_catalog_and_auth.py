@@ -1,7 +1,8 @@
+import pytest
 from sqlalchemy import func, select
 
 from backend.app import identity
-from backend.app.db import cart_items, dishes, orders, restaurants, tokens, transaction, users
+from backend.app.db import cart_items, dishes, orders, profiles, restaurants, tokens, transaction, users
 from backend.app.identity import TOKEN_LIFETIME, digest, prune_expired_evaluators
 from backend.app.seed import load_dataset, seed_database
 from conftest import issue, rows, rpc, tool
@@ -88,6 +89,26 @@ def test_invalid_eval_profiles_and_missing_budget(client):
     created = client.post("/api/eval/token", json=base)
     assert created.status_code == 200
     assert tool(client, created.json()["token"], "view_cart")["budget"] is None
+
+
+@pytest.mark.parametrize("diet", ["veg", "jain", "eggetarian", "nonveg"])
+def test_signed_in_evaluator_profile_contract(client, engine, diet):
+    profile = {"diet": diet, "allergens": ["peanut"], "city": "Pune", "budget": 500}
+    first = issue(client, **profile)
+    second = issue(client, **profile)
+    assert first != second
+    stored = rows(engine, profiles)
+    assert len(stored) == 2
+    assert len({entry["user_id"] for entry in stored}) == 2
+    for entry in stored:
+        assert (entry["diet"], entry["allergens"], entry["city"], entry["budget_paise"]) == (
+            diet, ["peanut"], "Pune", 50_000
+        )
+    first_cart = tool(client, first, "view_cart")
+    second_cart = tool(client, second, "view_cart")
+    assert first_cart["cart_id"] != second_cart["cart_id"]
+    assert first_cart["items"] == second_cart["items"] == []
+    assert first_cart["budget"] == second_cart["budget"] == 500
 
 
 def test_token_issuance_rate_limit_resets(client, clock, engine, monkeypatch):

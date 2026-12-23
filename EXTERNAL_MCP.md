@@ -1,5 +1,7 @@
 # External MCP readiness
 
+The signed-in Round 2 brief confirms that `POST /api/eval/token` accepts a JSON profile with `diet` (`veg`, `jain`, `eggetarian`, or `nonveg`), `allergens`, `city` and a rupee `budget`. Each request creates a fresh user and returns `{"token":"…"}` for bearer authentication on `/mcp`. It lists the eight mandatory tools covered below and requires an unexpired preview confirmation for placement. The inspected brief did not specify a first-request timeout. Keep hosted cold-start measurements provisional until the timeout is available. See the [entrant dashboard](https://indiaaiopen.acciojob.com/aiopen/).
+
 Twiggy Genie supports independent assistants over Streamable HTTP at `/mcp`. The application uses the same commerce service for MCP and Genie. An evaluator can order with inference off. The official 40-profile AI evaluation is a separate milestone.
 
 The saved participant contract and official catalogue README are the basis of this matrix. The [participant dashboard](https://indiaaiopen.acciojob.com/aiopen/) served registration in the available session, so obtain the signed-in problem statement or a copy of its contract before asserting exact evaluator compatibility. The handoff records 31 January as the required availability date.
