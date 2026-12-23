@@ -26,6 +26,8 @@ If an operator cannot reach the database directly, an authorized initial deploym
 
 For the Render CLI, the default container command reads the database URI from the file named in `TWIGGY_DATABASE_URL_FILE`. Configure exactly one credential source. Supply the file as a Render secret, never as a build argument. Set `TWIGGY_ENV=production`, `TWIGGY_INFERENCE=off`, `TWIGGY_BOOTSTRAP_CATALOGUE=1` and health path `/readyz`. Render supplies the hostname, origin and port at runtime. After initialization, switch to an application-scoped credential and remove the bootstrap setting before a subsequent deployment.
 
+The image points `SSL_CERT_FILE` at the Debian CA bundle. The bundled psycopg OpenSSL library searches a separate, absent trust store by default. This setting allows `sslrootcert=system` to use the image's CA roots with `sslmode=verify-full` and hostname verification.
+
 ## External evidence
 
 Determine the official evaluator timeout first. On Render Free allow at least 16 minutes without traffic, starting from the most recent request. Do not preflight health or warm the app before the measured call. Run the following from outside the host with a new report path. Set the observation timeout to the confirmed evaluator deadline for the acceptance run. If unavailable, use an explicitly labeled observation limit and keep the result provisional.
