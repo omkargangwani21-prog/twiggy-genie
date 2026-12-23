@@ -3,6 +3,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import anyio
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -16,6 +19,7 @@ from backend.app.agent import AgentWorker
 from backend.app.commerce import Commerce
 from backend.app.contract import CommerceError, EvalProfile, EvalToken
 from backend.app.db import dishes, make_engine, restaurants
+from backend.app.deployment import validate_production
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.inference import InferenceGate
 from backend.app.mcp_api import make_mcp_service
@@ -45,7 +49,11 @@ class ApiBoundary(RequestBodyLimitMiddleware):
 
 def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=False, mcp_transport_override=None):
     owns_engine = engine is None
+    if owns_engine:
+        validate_production()
     engine = make_engine() if owns_engine else engine
+    migration_config = Config(Path(__file__).resolve().parents[2] / "alembic.ini")
+    migration_heads = set(ScriptDirectory.from_config(migration_config).get_heads())
     commerce = Commerce(engine, now)
     mcp_server, mcp_transport = make_mcp_service(commerce)
 
@@ -87,7 +95,8 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     def ready():
         try:
             with engine.connect() as connection:
-                if (connection.scalar(select(func.count()).select_from(restaurants)) != 120
+                if (set(MigrationContext.configure(connection).get_current_heads()) != migration_heads
+                    or connection.scalar(select(func.count()).select_from(restaurants)) != 120
                     or connection.scalar(select(func.count()).select_from(dishes)) != 3000):
                     raise CatalogUnavailable
                 connection.execute(select(web_sessions.c.digest).limit(1))

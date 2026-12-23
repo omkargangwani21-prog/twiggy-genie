@@ -79,6 +79,8 @@ The app factory accepts a test intent adapter. Deterministic tests exercise the 
 
 ## Deploy and verify
 
+Follow [Deployment and recovery](DEPLOYMENT.md) for production configuration, first-request measurement and restore verification.
+
 Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY_DATABASE_URL` through the service's secret store. Run `python -m backend.app migrate` once for the target database and `python -m backend.app seed --dataset /path/to/twiggy_genie_v1.zip` as a setup job with the official archive mounted read-only. The image runs as UID 10001 and uses the host's `PORT` or port 8000. Docker probes `/healthz` for liveness. Use `/readyz` to route traffic after the database is migrated and the catalogue is seeded.
 
 Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_ORIGINS` with the permitted browser origins. Use HTTPS at the public edge and forward the public Host header. Configure trusted proxy addresses if relying on the forwarded client address for issuance limits. Schedule the expired-evaluator cleanup. Check `/healthz` and `/readyz` from outside the deployment and run the same script with the HTTPS origin. Repeat Inspector's authenticated list and order flow after an idle period.

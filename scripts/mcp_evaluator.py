@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import math
+import ssl
 import statistics
 import time
 import zipfile
@@ -36,9 +37,10 @@ def money(value):
 
 
 class Audit:
-    def __init__(self, origin, dataset, clock=None):
+    def __init__(self, origin, dataset, clock=None, *, tls=True):
         self.origin = origin
         self.clock = clock
+        self.tls = tls
         self.session_calls = []
         with zipfile.ZipFile(dataset) as archive:
             def read(name):
@@ -75,7 +77,7 @@ class Audit:
 
     @asynccontextmanager
     async def client(self, city="Pune", diet="veg", allergens=(), bearer=None, **profile):
-        async with httpx2.AsyncClient(timeout=30, trust_env=False) as http:
+        async with httpx2.AsyncClient(timeout=30, trust_env=False, verify=self.tls) as http:
             if bearer is None:
                 response = await http.post(self.origin + "/api/eval/token", json={
                     "city": city, "diet": diet, "allergens": list(allergens), **profile,
@@ -272,7 +274,7 @@ class Audit:
     @asynccontextmanager
     async def web_user(self):
         async with httpx2.AsyncClient(base_url=self.origin, headers={"Origin": self.origin},
-                                     timeout=30, trust_env=False) as web:
+                                     timeout=30, trust_env=False, verify=self.tls) as web:
             signup = await web.post("/api/auth/signup", json={
                 "email": f"{uuid4().hex}@example.test", "password": uuid4().hex,
                 "profile": {"city": "Pune", "diet": "veg", "allergens": []},
@@ -299,13 +301,13 @@ class Audit:
             async with self.client(bearer=issued["token"]) as call:
                 assert not (await call("view_cart"))["items"]
                 assert (await owner.delete(token_url, headers=csrf)).status_code == 204
-                async with httpx2.AsyncClient(timeout=30,trust_env=False) as raw:
+                async with httpx2.AsyncClient(timeout=30, trust_env=False, verify=self.tls) as raw:
                     result = await raw.get(self.origin + "/mcp", headers={"Authorization":"Bearer " + issued["token"]})
                     self.policy(result.status_code == 401, "revoked personal bearer still accepted")
             assert (await owner.get(path)).json() == []
 
     async def wire(self):
-        async with httpx2.AsyncClient(timeout=30, trust_env=False) as http:
+        async with httpx2.AsyncClient(timeout=30, trust_env=False, verify=self.tls) as http:
             uri = self.origin + "/api/eval/token"
             profile = dict(diet="veg", city="Pune", allergens=[])
             for invalid in ({"budget": -1}, {"budget": 1.001}, {"allergens": ["unknown"]},
@@ -367,6 +369,7 @@ def main():
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--clock", type=Path, help="Clock file shared only with the disposable loopback fixture.")
+    parser.add_argument("--ca-file", type=Path, help="Trusted CA for an authorized test deployment.")
     args = parser.parse_args()
     url = urlsplit(args.origin)
     loopback = url.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -374,7 +377,8 @@ def main():
             or not (url.scheme == "https" or (loopback and url.scheme == "http"))
             or (args.clock and not loopback)):
         parser.error("Use a bare HTTPS origin or loopback HTTP origin.")
-    report = asyncio.run(Audit(args.origin.rstrip("/"),args.dataset,args.clock).run())
+    tls = ssl.create_default_context(cafile=str(args.ca_file)) if args.ca_file else True
+    report = asyncio.run(Audit(args.origin.rstrip("/"), args.dataset, args.clock, tls=tls).run())
     with args.report.open("x",encoding="utf8") as f:
         json.dump(report,f,indent=2)
     for row in report["results"]:
