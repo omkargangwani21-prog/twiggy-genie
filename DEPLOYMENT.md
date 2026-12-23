@@ -24,6 +24,8 @@ Render's free PostgreSQL expires after 30 days. Do not keep persistent state on 
 
 If an operator cannot reach the database directly, an authorized initial deployment may run `python -m backend.app bootstrap-catalogue` before starting Uvicorn. Use the direct PostgreSQL URL with verified TLS. The command runs migrations and seed in one locked transaction, fetches the pinned archive into disposable temporary storage only for an empty catalogue, and verifies its checksum before inserts. It refuses a partial catalogue and skips downloads on an already seeded one. Restore the normal Docker command and use an application-scoped credential after initialization.
 
+For the Render CLI, the default container command reads the database URI from the file named in `TWIGGY_DATABASE_URL_FILE`. Configure exactly one credential source. Supply the file as a Render secret, never as a build argument. Set `TWIGGY_ENV=production`, `TWIGGY_INFERENCE=off`, `TWIGGY_BOOTSTRAP_CATALOGUE=1` and health path `/readyz`. Render supplies the hostname, origin and port at runtime. After initialization, switch to an application-scoped credential and remove the bootstrap setting before a subsequent deployment.
+
 ## External evidence
 
 Determine the official evaluator timeout first. On Render Free allow at least 16 minutes without traffic, starting from the most recent request. Do not preflight health or warm the app before the measured call. Run the following from outside the host with a new report path. Set the observation timeout to the confirmed evaluator deadline for the acceptance run. If unavailable, use an explicitly labeled observation limit and keep the result provisional.
