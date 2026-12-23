@@ -1,13 +1,19 @@
 """Development examples independent of screening prompts and expected responses."""
 from decimal import Decimal
 
+import httpx2
 import pytest
+from fastapi.testclient import TestClient
 
 from backend.app.constraints import Intent, safety_rules
+from backend.app.db import orders
 from backend.app.grounding import evidence, resolve
+from backend.app.main import create_app
 from backend.app.seed import load_dataset
+from backend.app.web_tables import inference_reservations
+from conftest import rows
 from scripts.evaluate import run_case
-from test_web_agent import web, signup, turn, payloads, rate_account, ScriptedAdapter
+from test_web_agent import ORIGIN, ScriptedAdapter, parse_events, payloads, rate_account, signup, turn, web
 
 
 def parse(text, action="search", shown=(), **slots):
@@ -42,6 +48,79 @@ def test_safe_read_only_and_exclusions():
     assert safety_rules("I can't eat peanuts").allergens == ["peanut"]
     assert safety_rules("Cannot have mustard").unresolved
     assert parse("Show D4907 without soybeans", allergens=["egg"]).allergens == ["egg", "soy"]
+
+
+@pytest.mark.parametrize("text", ["What's the price of D4212 for three under ₹750 overall?", "How about D4212 instead?"])
+def test_questions_recover_to_read_only_lookup(text):
+    result = parse(text, "replace", dish="D4907", target="D4212")
+    assert (result.action, result.dish, result.target) == ("search", "D4212", None)
+    if "price" in text:
+        assert (result.quantity, result.price_limit, result.price_scope) == (3, Decimal("750"), "total")
+
+
+@pytest.mark.parametrize("text", [
+    "Could you replace D4212 with D8421 if available?",
+    "Would you swap D4212 for D8421 and approve?",
+    "Add the dish you recommended?",
+    "Actually, make it three or four",
+    "I don't want to change the quantity to three",
+])
+def test_questions_and_negations_without_clear_write_intent(text):
+    action = "replace" if "swap" in text or "replace" in text else "add" if text.startswith("Add") else "set_quantity"
+    assert parse(text, action, ["D4212"], dish="D8421").action == "clarify"
+
+
+def test_quick_commands_use_mcp_without_inference_and_require_approval(engine, clock):
+    app = create_app(engine, clock)
+    app.state.agent.transport = httpx2.ASGITransport(app=app)
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = signup(client)
+
+        def send(text):
+            _, events = turn(client, headers, text, text=text)
+            assert not payloads(events, "error")
+            return events
+
+        price = send("What's the price of D1004?")
+        assert [item["tool"] for item in payloads(price, "tool_started")] == ["find_dishes"]
+        assert payloads(price, "recommendations")[0]["dishes"][0]["dish_id"] == "D1004"
+        added = payloads(send("Add the dish you recommended"), "cart_updated")[0]
+        assert [(line["dish_id"], line["quantity"]) for line in added["items"]] == [("D1004", 1)]
+        replaced = payloads(send("Would you swap D1004 for D1006?"), "cart_updated")[0]
+        assert replaced["items"][0]["dish_id"] == "D1006"
+        preview = payloads(send("checkout"), "preview_ready")[0]
+        revised = payloads(send("Sorry, quantity teen kar dena"), "preview_ready")[0]
+        assert revised["total"] == 3 * preview["total"]
+        assert revised["approval_id"] != preview["approval_id"]
+        assert not rows(engine, orders)
+        stale = client.post("/api/chat/turns", headers=headers, json={
+            "client_turn_id": "stale-approval", "action": {"type": "approve", "approval_id": preview["approval_id"]},
+        })
+        assert stale.status_code == 409
+        _, accepted = turn(client, headers, "valid-approval", action={
+            "type": "approve", "approval_id": revised["approval_id"],
+        })
+        assert payloads(accepted, "order_status")[0]["total"] == revised["total"]
+        assert len(rows(engine, orders)) == 1
+        assert not rows(engine, inference_reservations)
+
+
+def test_explicit_quick_mode_never_uses_configured_adapter(web, engine):
+    client, adapter = web
+    headers = signup(client)
+    for i, text in enumerate(("Look up D1004", "Surprisingly detailed unsupported natural language")):
+        response = client.post("/api/chat/turns", headers=headers, json={
+            "client_turn_id": f"quick-{i}", "text": text, "quick_command": True,
+        })
+        assert response.status_code == 202
+        events = parse_events(client.get(f"/api/chat/turns/{response.json()['turn_id']}/events"))
+        if i == 0:
+            assert payloads(events, "recommendations")
+        else:
+            assert payloads(events, "error")[0]["code"] == "AI_UNAVAILABLE"
+            assert not payloads(events, "tool_started")
+    assert adapter.messages == []
+    assert not rows(engine, inference_reservations)
 
 
 def test_cart_correction_and_reference_expiry(web):

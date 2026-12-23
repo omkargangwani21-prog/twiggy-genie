@@ -34,11 +34,14 @@ class TurnRequest(StrictModel):
     client_turn_id: OpaqueId
     text: Annotated[str, Field(min_length=1, max_length=1000, pattern=r"\S")] | None = None
     action: UserAction | None = None
+    quick_command: bool = False
 
     @model_validator(mode="after")
     def one_input(self):
         if (self.text is None) == (self.action is None):
             raise ValueError("Provide text or an explicit action.")
+        if self.quick_command and self.text is None:
+            raise ValueError("Quick commands require text.")
         return self
 
 
@@ -119,6 +122,9 @@ def _invalidate_pending(connection, conversation, now):
 
 def enqueue(engine, session, args, now):
     canonical = args.model_dump(mode="json", exclude={"conversation_id", "client_turn_id"})
+    if not args.quick_command:
+        # Preserve the stored request fingerprint for earlier clients and approval actions.
+        canonical.pop("quick_command")
     fingerprint = digest(json.dumps(canonical, sort_keys=True))
     with transaction(engine, write=True) as connection:
         _lock_profile(connection, session.owner)

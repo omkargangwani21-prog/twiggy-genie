@@ -196,7 +196,8 @@ function Kitchen({
   appearance: React.ReactNode;
   exit: () => void;
 }) {
-  const chatEnabled = ["test", "live", "groq-free"].includes(inference);
+  const [quickCommands, setQuickCommands] = useState(false);
+  const chatEnabled = quickCommands || ["test", "live", "groq-free"].includes(inference);
   const [me, profile] = useState(initial),
     [cart, bag] = useState<Bag>(),
     [places, restaurants] = useState<Restaurant[]>([]),
@@ -321,6 +322,15 @@ function Kitchen({
     focus();
     window.scrollTo(0, 0);
   }
+  function switchOrderingMode() {
+    setQuickCommands((enabled) => !enabled);
+    type("");
+    append([]);
+    activity([]);
+    results(undefined);
+    error("");
+    switchRoom(false);
+  }
   function changed(c: Bag) {
     bag(c);
     review(undefined);
@@ -415,6 +425,7 @@ function Kitchen({
         conversation_id: conversation.current,
         text: text || undefined,
         action,
+        quick_command: text && quickCommands ? true : undefined,
       },
     );
     conversation.current = turn.conversation_id;
@@ -573,13 +584,13 @@ function Kitchen({
         ref={composer}
         required
         autoComplete="off"
-        aria-label={chatEnabled ? "Ask Genie" : "Search dishes"}
+        aria-label={quickCommands ? "Enter a quick command" : chatEnabled ? "Ask Genie" : "Search dishes"}
         maxLength={chatEnabled ? 1000 : 100}
         value={input}
         onChange={(e) => type(e.target.value)}
-        placeholder={
-          chatEnabled ? "Ask for paneer under ₹250…" : "Search dishes by name…"
-        }
+        placeholder={quickCommands
+          ? menu[0] ? `Look up ${menu[0].dish_id}…` : "Show my cart…"
+          : chatEnabled ? "Ask for paneer under ₹250…" : "Search dishes by name…"}
       />
       <Voice
         transcript={(s) => {
@@ -592,7 +603,15 @@ function Kitchen({
       </button>
     </form>
   );
-  const options = chatEnabled
+  const options = quickCommands
+    ? [
+        ...(!chat && menu[0] ? [`Look up ${menu[0].dish_id}`] : []),
+        ...(matches?.length === 1 ? ["Add the dish you recommended"] : []),
+        "Show my cart",
+        "Review",
+        ...(chat ? ["Stop checkout"] : []),
+      ]
+    : chatEnabled
     ? chat
       ? ["Mild only", "Review", "Stop checkout"]
       : ["Paneer under ₹250", "Mild only", "Kuch teekha"]
@@ -647,8 +666,13 @@ function Kitchen({
       </header>
       <main>
         <div className="notice">
-          {inference === "test" ? "Test adapter · No live AI" : inference === "groq-free" ? "Groq Free · Live chat" : inference === "live" ? "Nebius · Metered chat" : "Manual search · AI offline"} ·
+          {inference === "test" ? "Test adapter · No live AI" : inference === "groq-free" ? "Groq Free · Live chat" : inference === "live" ? "Nebius · Metered chat" : quickCommands ? "Quick commands · No live AI" : "Manual search · AI offline"} ·
           Simulated orders
+          {inference === "off" && (
+            <button className="switch-ordering" disabled={busy} onClick={switchOrderingMode}>
+              {quickCommands ? "Use menu search" : "Use quick commands"}
+            </button>
+          )}
         </div>
         {rulesText && <p className="rules">Chat filters · {rulesText}</p>}
         {!panel && alert}

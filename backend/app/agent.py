@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
-from backend.app.constraints import NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
+from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
 from backend.app.grounding import evidence, resolve
 from backend.app.inference import InferenceUnavailable
@@ -63,13 +63,11 @@ def _line(cart, target, text):
     return items[0] if len(items) == 1 else None
 
 
-def _grounded_term(term, message, state):
+def _grounded_term(term, message, hints):
     if term and contains_phrase(message, term):
         return term
-    if term and term in state["shown"]:
-        text = message.casefold().strip().rstrip(".!")
-        if evidence(text, state["shown"]).get("dish") == term and state["shown"] == [term]:
-            return term
+    if term and hints.get("action") == "add" and hints.get("dish") == term:
+        return term
     return None
 
 
@@ -126,11 +124,17 @@ class AgentWorker:
         message = job.request.text.strip()
         state = await run_in_threadpool(context_for_turn, self.engine, job.session.owner)
         state["review_interrupted"] = job.interrupted_approval
-        state["evidence"] = evidence(message, state["shown"])
+        hints = evidence(message, state["shown"])
+        state["evidence"] = hints
         if state["shown"]:
             await run_in_threadpool(save_shown, self.engine, job, [])
-        intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
-        intent = resolve(intent, message, state["evidence"])
+        if self.inference.enabled and not job.request.quick_command:
+            intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
+        elif hints.get("action"):
+            intent = Intent(action="clarify")
+        else:
+            raise InferenceUnavailable("Try looking up a dish by catalogue ID or use the menu to browse by name.")
+        intent = resolve(intent, message, hints)
         if self.resolved_observer:
             self.resolved_observer(intent)
         if not await run_in_threadpool(session_by_digest, self.engine, job.session.key, self.now()):
@@ -144,7 +148,8 @@ class AgentWorker:
             await self.say(job, "Please clarify the exclusion in preferences before choosing more food. "
                                 "The catalogue only provides listed allergens.")
             return None
-        if intent.action in EXPLICIT_COMMANDS and not re.match(EXPLICIT_COMMANDS[intent.action], message.casefold()):
+        if (intent.action in EXPLICIT_COMMANDS and hints.get("action") != intent.action
+                and not re.match(EXPLICIT_COMMANDS[intent.action], message.casefold())):
             await self.say(job, "Please state the cart or checkout action you want explicitly.")
             return None
         if intent.action in {"stop", "clarify"}:
@@ -152,7 +157,7 @@ class AgentWorker:
             return None
         async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
             if intent.action in {"search", "add"}:
-                return await self.recommend(job, client, intent, message, state)
+                return await self.recommend(job, client, intent, message, hints)
             if intent.action == "preview":
                 return await self.preview(job, client)
             cart = await self.tool(job, client, "view_cart")
@@ -169,7 +174,9 @@ class AgentWorker:
                 return None
             args = {"line_id": line.line_id, "expected_version": cart.version}
             if intent.action == "set_quantity":
-                quantity = _portions(message, intent.action, intent.quantity)
+                quantity = intent.quantity if hints.get("action") == "set_quantity" else _portions(
+                    message, intent.action, intent.quantity,
+                )
                 if quantity is None:
                     await self.say(job, "What total quantity should this line contain?")
                     return None
@@ -177,7 +184,7 @@ class AgentWorker:
             elif intent.action == "remove":
                 result = await self.tool(job, client, "remove_from_cart", **args)
             else:
-                term = _grounded_term(intent.dish, message, state)
+                term = _grounded_term(intent.dish, message, hints)
                 if term is None:
                     await self.say(job, "Which exact dish should replace the current item?")
                     return None
@@ -201,12 +208,12 @@ class AgentWorker:
             await self.say(job, f"Your cart total is ₹{result.total:,.2f}.")
             return None
 
-    async def recommend(self, job, client, intent, message, state):
-        quantity = _portions(message, intent.action, intent.quantity)
+    async def recommend(self, job, client, intent, message, hints):
+        quantity = hints.get("quantity") or _portions(message, intent.action, intent.quantity)
         if quantity is None or (intent.price_limit is not None and intent.price_scope == "unclear" and quantity > 1):
             await self.say(job, "Please confirm the number of portions and whether the price limit is per item or for the whole order.")
             return None
-        term = _grounded_term(intent.dish, message, state)
+        term = _grounded_term(intent.dish, message, hints)
         if (intent.dish and term is None) or (intent.action == "add" and term is None):
             await self.say(job, "Which exact dish would you like? You can give me its name or catalogue ID.")
             return None

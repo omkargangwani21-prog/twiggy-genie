@@ -135,6 +135,14 @@ svg {
   color: var(--muted);
   margin: 10px 0;
 }
+.switch-ordering {
+  margin-inline-start: 0.6rem;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: underline;
+}
 h1,
 h2,
 h3,

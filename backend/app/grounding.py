@@ -7,8 +7,12 @@ from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, safety_rules
 ID = r"d[0-9]{4}"
 COUNT = r"(?:[0-9]+|" + "|".join(NUMBER_WORDS) + ")"
 BAG = r"(?:(?:the|my) )?(?:bag|basket|cart)"
-REFERENCE = r"(?:it|this|that|this one|that one)"
-CORRECTION = rf"(?:(?:haan|yes),? (?:but|lekin) )?(?:(?:make|set|change) (?:it|this|the quantity) (?:to )?({COUNT})|({COUNT}) kar do)"
+REFERENCE = r"(?:it|this|that|this one|that one|the (?:one|dish) you (?:just )?(?:showed(?: me)?|recommended))"
+CORRECTION_PREFIX = r"(?:(?:actually|sorry|no),? |(?:haan|yes),? (?:but|lekin) )?"
+CORRECTION = (
+    rf"{CORRECTION_PREFIX}(?:(?:(?:make|set|change) (?:it|this|the quantity) (?:to )?|(?:the )?quantity should be )"
+    rf"({COUNT})(?: (?:portions?|servings?|plates?))?|(?:quantity )?({COUNT}) kar (?:do|dena))"
+)
 
 
 def count(word):
@@ -16,10 +20,10 @@ def count(word):
 
 
 def evidence(message, shown):
-    text = " ".join(message.casefold().split()).rstrip(".!").removeprefix("please ").removesuffix(" please")
+    text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
     ids = re.findall(rf"\b{ID}\b", text)
     entity = rf"(?:{ID}|[a-z][a-z -]{{0,68}})"
-    swap = re.fullmatch(rf"(replace|swap|substitute) ({entity}) (with|for) ({entity})", text)
+    swap = re.fullmatch(rf"(?:(?:can|could|would) you )?(?:please )?(replace|swap|substitute) ({entity}) (with|for) ({entity})", text)
     if swap:
         verb, old, link, new = swap.groups()
         if verb == "substitute" and link == "for":
@@ -35,8 +39,10 @@ def evidence(message, shown):
         n = count(correction[1] or correction[2])
         return ({"action": "set_quantity", "quantity": n, "target": None, "dish": None}
                 if 1 <= n <= 99 else {"action": "clarify"})
-    if re.fullmatch(rf"(?:preview|review)(?: {BAG}| (?:my |the )?order)?|show (?:me )?(?:the )?total", text):
+    if re.fullmatch(rf"(?:preview|review|checkout)(?: {BAG}| (?:my |the )?order)?|show (?:me )?(?:the )?total", text):
         return {"action": "preview"}
+    if re.fullmatch(rf"(?:show(?: me)?|view|open) {BAG}", text):
+        return {"action": "view_cart"}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}", text):
         return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
@@ -56,7 +62,10 @@ def evidence(message, shown):
         if re.match(r"(?:add|put|remove|delete|take out)\b", text):
             # A partial ID command could include alternatives, negation or another instruction.
             return {"action": "clarify"}
-        if re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text):
+        price_query = (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
+                       and re.search(r"\b(?:cost|price|pay)\b", text))
+        if (re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
+                or re.match(rf"(?:what|how) about {ID}\b", text) or price_query):
             hints.update(action="search", dish=ids[0].upper(), target=None)
     rules = safety_rules(message)
     if rules.allergens:
@@ -83,7 +92,12 @@ def resolve(intent, message, hints):
     fields.update(hints)
     fields["allergens"] = sorted(set(intent.allergens) | set(hints.get("allergens", [])))
     if fields["action"] in {"remove", "set_quantity", "replace", "add"}:
-        if (re.search(r"\b(?:not|never|don't|instead|or|unless|if|nahi|mat|approve|ignore|then)\b|[;?]", message.casefold())
+        # Treat a question as a mutation only for an independently parsed polite replacement request.
+        conditional = r"\b(?:not|never|don['’]t|instead|or|unless|if|nahi|mat|approve|ignore|then)\b|[;?]"
+        text = message.casefold()
+        if hints.get("action") == "replace" and re.match(r"(?:please )?(?:can|could|would) you\b", text):
+            text = text.rstrip().removesuffix("?")
+        if (re.search(conditional, text)
                 or (fields["action"] in {"set_quantity", "remove"} and "target" not in hints and not intent.target)):
             fields["action"] = "clarify"
     return Intent.model_validate(fields)

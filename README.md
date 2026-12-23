@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Manual checkout and evaluator tools run without inference. The chat controller is disabled for text inference in the default app.
+Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Live model inference is off by default.
 
 ## React kitchen
 
@@ -75,7 +75,9 @@ Send an owner-scoped `POST /api/chat/turns` request with a unique `client_turn_i
 
 The `preview_ready` event supplies an `approval_id` for an explicit user action. Send `{"type":"approve","approval_id":"…"}` in the next turn's `action` after the user reviews the amount. A high-value order produces a separate second reference. A stop action uses `{"type":"stop"}`. Typed model output has no placement or approval field. Conversational restrictions persist across turns and apply to the owner's manual checkout and MCP calls. Use a deliberate, versioned profile edit with `reset_chat_constraints: true` to clear them.
 
-The app factory accepts a test intent adapter. Deterministic tests exercise the actual SDK and server with test-generated proposals and usage. The Nebius adapter starts disabled. Unavailable inference emits a chat error while manual commerce remains usable. See [model configuration and evaluation](INFERENCE.md).
+With inference off, select **Use quick commands** in the browser. Start with `Look up D1003`, then `Add the dish you recommended`, `Actually, make it two` and `Review`. A reference to the previous recommendation needs one unambiguous result, and a quantity change without a dish name needs a single cart line. Review opens an approval dialog. A text turn with `quick_command: true` uses these rules even when an adapter is configured. Use the menu to browse by name or when a request needs broader language understanding.
+
+The app factory accepts a test intent adapter. Deterministic tests exercise the actual SDK and server with test-generated proposals and usage. The Nebius adapter starts disabled. See [model configuration and evaluation](INFERENCE.md).
 
 ## Deploy and verify
 

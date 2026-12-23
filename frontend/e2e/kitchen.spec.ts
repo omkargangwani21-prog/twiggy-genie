@@ -221,3 +221,28 @@ test.describe("200% equivalent reflow", () => {
       .toBeTruthy();
   });
 });
+
+test("quick commands complete an approved mobile checkout with inference off", async ({ page: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await signup(p, "quick-commands", true);
+  await click(p, "Use quick commands");
+  await expect(p.getByText(/Quick commands · No live AI/)).toBeVisible();
+  const input = p.getByLabel("Enter a quick command");
+  await expect(input).toBeFocused();
+  for (const text of ["What's the price of D1003?", "Add the dish you recommended", "Actually, make it two"]) {
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(input).toHaveValue("");
+    await ready(p);
+  }
+  await expect(button(p, "Bag · 2")).toBeVisible();
+  await p.getByText(/Activity ·/).click();
+  await expect(p.getByText("set_cart_quantity · complete")).toBeVisible();
+  await click(p, "Review");
+  await expect(p.getByRole("dialog")).toContainText("₹456");
+  await click(p, /Place order · ₹456/);
+  await expect(p.getByText(/PLACED ·/)).toBeVisible();
+  await p.keyboard.press("Escape");
+  await click(p, "Use menu search");
+  await expect(p.getByLabel("Search dishes")).toBeFocused();
+});
