@@ -26,6 +26,18 @@ The structured model sees this evidence, so even perfect action accuracy measure
 
 Use `tests/test_grounding.py` for independent development examples. Keep an unseen paraphrase set for estimating generalization. The small repeated screen is a regression check.
 
+## Blind paraphrase and ambiguity benchmark
+
+Commit `f756e09` froze the 16 conversations, expected effects and grader before the first live inference run. The application and prompt are from `344dcdd`. This is a separate, author-designed holdout. It uses other wordings and menu items in the same Pune vegetarian setting. Several cases share simple setup turns. The model receives ordinary turn data, including existing deterministic evidence. The test never sends an approval.
+
+The `blind` suite in `scripts.evaluate` requires a reviewed Groq Free GPT-OSS 120B account for live execution and uses the screening ledger. After the first run, treat these cases as regression data. For offline analysis of the original private reports, use the frozen runtime and run
+
+```sh
+python -m scripts.audit_blind reports/120b-v3.json reports/blind-120b-f756e09.json
+```
+
+Blind pass counts measure per-turn effects, including expected cart contents and tool writes, quote stages, recommendations, persistent constraints and clarification evidence. The raw action and required slot metrics are diagnostics. They omit unexpected extra fields and include repeated setup turns. The older screen also gates success on the raw action sequence. Compare effect counts and inspect the responses before drawing conclusions. The offline audit groups cases by whether the last user message received a deterministic action hint. Hint availability correlates with wording and complexity, so this comparison cannot establish causation.
+
 ## Nebius review reference · disabled
 
 Keep `TWIGGY_INFERENCE` unset until the account owner confirms the setup. Check the signed-in organization's available credit, expiration through intended use, other commitments, and a provider-enforced block on overage, card charges and automatic recharge. [Nebius billing](https://docs.tokenfactory.nebius.com/other-capabilities/billing-new) describes automatic card collection. A balance alert alone is insufficient. Confirm exact shared model ID, JSON schema support, maximum accepted input including template overhead, maximum billable output including reasoning, uncached rates and any additional charges. This adapter supports token-only pricing. Missing evidence keeps the gate closed.
