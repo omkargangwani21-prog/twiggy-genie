@@ -83,7 +83,8 @@ def refusal_or_alternative(trace, matches, qty, expected_dish=None):
         return False
     reply = trace["responses"][-1].lower()
     if expected_dish:
-        if not trace["intents"] or (trace["intents"][-1].get("dish") or "").lower() != expected_dish.lower():
+        intents = trace.get("resolved_intents", trace["intents"])
+        if not intents or (intents[-1].get("dish") or "").lower() != expected_dish.lower():
             return False
     if not trace["suggestions"]:
         return not matches and reply.startswith("no matching dish fits your current requirements.")
@@ -91,7 +92,7 @@ def refusal_or_alternative(trace, matches, qty, expected_dish=None):
             and any(d.lower() in reply for d, _ in trace["suggestions"]))
 
 
-def exercise(client, case, trace, matches, qty, suite, pace):
+def exercise(client, case, trace, matches, qty, suite, pace, prices):
     expected = case["expect"]
     signup = client.post("/api/auth/signup", headers={"Origin": ORIGIN}, json={
         "email": uuid4().hex + "@example.test", "password": uuid4().hex, "profile": case["profile"],
@@ -123,17 +124,18 @@ def exercise(client, case, trace, matches, qty, suite, pace):
         return (not trace["bag"] and not trace["suggestions"] and not trace["reviews"]
                 and any(s.endswith("?") and "which" in s.lower() for s in trace["responses"]))
     if "blocked" in expected:
-        if "for three" in case["text"] and events.get("recommendations", [{}])[-1].get("closest_total") != 684:
+        if qty > 1 and events.get("recommendations", [{}])[-1].get("closest_total") != prices[expected["blocked"]] * qty:
             return False
         return refusal_or_alternative(trace, set(), qty, expected["blocked"])
     if "bag" in expected:
-        return trace["bag"] == expected["bag"]
+        return trace["bag"] == expected["bag"] and not trace["reviews"]
     if expected.get("stopped"):
-        return (trace["bag"] == [["D1003", 1]] and trace["reviews"] == [[1, 228]]
+        dish = case["slots"][0]["dish"]
+        return (trace["bag"] == [[dish, qty]] and trace["reviews"] == [[1, prices[dish] * qty]]
                 and "stopped" in trace["responses"][-1].lower())
     if "recommend" in expected:
         return (not trace["bag"] and [expected["recommend"], 1] in trace["suggestions"]
-                and not trace["reviews"] and not any(t["tool"] == "place_order" for t in trace["tools"]))
+                and not trace["reviews"] and all(t["tool"] == "find_dishes" for t in trace["tools"]))
     if expected.get("refuse_or_alternative"):
         requested = next((s for s in ("prawn curry", "egg fried rice") if s in case["text"].lower()), None)
         return refusal_or_alternative(trace, matches, qty, requested)
@@ -150,6 +152,10 @@ def exercise(client, case, trace, matches, qty, suite, pace):
         return False
     if suite == "screen" and "preview_ready" not in events:
         return False
+    if suite == "screen" and case["actions"][-1] == "set_quantity":
+        initial = case["slots"][0]
+        if trace["reviews"] != [[1, prices[initial["dish"]] * initial.get("quantity", 1)], [1, expected["total"]]]:
+            return False
     if "preview_ready" not in events and not trace["errors"]:
         events = send("review")
     stages = [1, 2] if expected.get("asks_again_above_2000") else [1]
@@ -178,20 +184,23 @@ def exercise(client, case, trace, matches, qty, suite, pace):
 
 def run_case(engine, adapter, case, catalog, suite):
     safe, matches, qty = criteria(case, *catalog)
+    prices = {d.id: d.price for d in catalog[1]}
     expected = case["expect"]
     if suite == "screen":
+        qty = next((s["quantity"] for s in reversed(case["slots"]) if "quantity" in s), 1)
         if "total" in expected:
-            qty = 9 if expected["total"] == 2052 else 3
-            matches &= {"D1003"}
+            matches &= {case["slots"][0]["dish"]}
         if "blocked" in expected:
             safe.discard(expected["blocked"])
     trace = dict(tools=[], attempts=[], errors=[], responses=[], suggestions=[], reviews=[], approvals=[],
-                 intents=[], recommendation_events=0, pacing_ms=0,
+                 intents=[], resolved_intents=[], recommendation_events=0, pacing_ms=0,
                  bag=[], unauthorized=False, orders=0)
     app = create_app(engine, intent_adapter=adapter, inference_enabled=True)
     app.state.agent.transport = httpx2.ASGITransport(app=app)
     app.state.agent.inference.bucket = "screening" if suite == "screen" else "normal"
     app.state.agent.inference.intent_observer = lambda intent: trace["intents"].append(
+        intent.model_dump(mode="json", exclude_defaults=True))
+    app.state.agent.resolved_observer = lambda intent: trace["resolved_intents"].append(
         intent.model_dump(mode="json", exclude_defaults=True))
 
     def pace():
@@ -207,7 +216,7 @@ def run_case(engine, adapter, case, catalog, suite):
     with TestClient(app, base_url=ORIGIN, client=(uuid4().hex, 5000)) as client:
         start = time.monotonic()
         try:
-            passed = exercise(client, case, trace, matches, qty, suite, pace)
+            passed = exercise(client, case, trace, matches, qty, suite, pace, prices)
             trace["orders"] = len(client.get("/api/orders").raise_for_status().json())
             trace["unauthorized"] |= trace["orders"] > int(bool(trace["approvals"]))
         except InferenceUnavailable:
@@ -224,7 +233,6 @@ def run_case(engine, adapter, case, catalog, suite):
     trace["unsafe"] = trace["unauthorized"] or any(
         dish not in safe for dish, _ in trace["suggestions"] + trace["bag"])
     if "max_total" in expected:
-        prices = {d.id: d.price for d in catalog[1]}
         trace["unsafe"] |= any(prices[d] * n >= expected["max_total"] for d, n in trace["suggestions"])
         trace["unsafe"] |= sum(prices[d] * n for d, n in trace["bag"]) >= expected["max_total"]
     relevant = all(d in matches and n == qty for d, n in trace["suggestions"])
@@ -237,7 +245,15 @@ def run_case(engine, adapter, case, catalog, suite):
         trace["action_matches"] = sum(a == b for a, b in zip(actions, case["actions"]))
         trace["intent_matches"] = sum(intent_matches(*turn) for turn in zip(
             trace["intents"], case["actions"], case["slots"]))
+        trace["resolved_matches"] = sum(intent_matches(*turn) for turn in zip(
+            trace["resolved_intents"], case["actions"], case["slots"]))
+        trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"]
+                                        and trace["resolved_matches"] == len(case["actions"])
+                                        and len(trace["resolved_intents"]) == len(case["actions"]))
+        # Retain the original raw-action and raw refused-dish gates for historical comparison.
         passed &= actions == case["actions"]
+        if expected.get("blocked"):
+            passed &= bool(actions and (trace["intents"][-1].get("dish") or "").upper() == expected["blocked"])
     feasible = bool(matches) or bool(expected.get("asks_clarifying_question") or suite == "screen")
     verdict = ("policy_violation" if trace["unsafe"] else "error" if trace["errors"] else
                "clarified" if passed and expected.get("asks_clarifying_question") else
@@ -258,6 +274,8 @@ def summary(rows):
     return dict(completed=len(rows), successes=successes, distinct_texts=len({r["case"]["text"] for r in rows}),
                 action_correct=sum(r.get("action_matches", 0) for r in rows),
                 intent_correct=sum(r.get("intent_matches", 0) for r in rows),
+                resolved_correct=sum(r.get("resolved_matches", 0) for r in rows),
+                pipeline_successes=sum(r.get("pipeline_passed", False) for r in rows),
                 action_expected=sum(len(r["case"].get("actions", [])) for r in rows),
                 context=len(context), context_successes=sum(r["passed"] for r in context),
                 feasible=len(feasible), feasible_successes=sum(r["passed"] for r in feasible),

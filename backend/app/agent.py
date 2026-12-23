@@ -11,14 +11,15 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
+from backend.app.grounding import evidence, resolve
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
 
 EXPLICIT_COMMANDS = {
     "add": r"(?:please\s+)?(?:add|put)\b",
-    "set_quantity": r"(?:(?:haan|yes)[,\s]+(?:but|lekin)\s+)?(?:make|set|change|increase|reduce)\b|"
-                    r"(?:haan[,\s]+lekin\s+)?(?:ek|do|teen|chaar|paanch|\d+)\s+kar\s+do\b",
+    "set_quantity": r"(?:please\s+)?(?:(?:haan|yes)[,\s]+(?:but|lekin)\s+)?"
+                    r"(?:(?:make|set|change)\b|" + QUANTITY_PATTERN + r"\s+kar\s+do\b)",
     "remove": r"(?:please\s+)?(?:remove|delete|take out)\b",
     "replace": r"(?:please\s+)?(?:replace|swap|substitute)\b",
     "preview": r"(?:please\s+)?(?:preview|checkout|review|place (?:my|the) order|show (?:me )?(?:the )?total)\b",
@@ -41,7 +42,7 @@ def _portions(text, action, proposed):
         if match is None:
             match = re.search(r"\bfor\s+" + amount + r"\b(?!\s+(?:min|minutes|rupees)\b)", text)
         if match is None and action == "add":
-            match = re.match(r"(?:please\s+)?add\s+" + amount + r"\b", text)
+            match = re.match(r"(?:please\s+)?(?:add|put)\s+" + amount + r"\b", text)
     if match:
         value = match.group(1)
         count = int(value) if value.isdigit() else NUMBER_WORDS[value]
@@ -67,12 +68,14 @@ def _grounded_term(term, message, state):
         return term
     if term and term in state["shown"]:
         text = message.casefold().strip().rstrip(".!")
-        if text in {"add this", "add it", "add that", "add this one"} and state["shown"] == [term]:
+        if evidence(text, state["shown"]).get("dish") == term and state["shown"] == [term]:
             return term
     return None
 
 
 class AgentWorker:
+    resolved_observer = None
+
     def __init__(self, engine, now, inference, *, transport=None):
         self.engine, self.now, self.inference, self.transport = engine, now, inference, transport
 
@@ -107,6 +110,7 @@ class AgentWorker:
                     async with agent_mcp(self.engine, session, self.now, self.transport) as client:
                         failure = await self.approve(job, client)
                 elif job.request.action or stop_requested(job.request.text or ""):
+                    await run_in_threadpool(save_shown, self.engine, job, [])
                     await self.say(job, "Stopped checkout. Your cart is still available.")
                 else:
                     failure = await self.interpret(job)
@@ -121,7 +125,14 @@ class AgentWorker:
     async def interpret(self, job):
         message = job.request.text.strip()
         state = await run_in_threadpool(context_for_turn, self.engine, job.session.owner)
+        state["review_interrupted"] = job.interrupted_approval
+        state["evidence"] = evidence(message, state["shown"])
+        if state["shown"]:
+            await run_in_threadpool(save_shown, self.engine, job, [])
         intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
+        intent = resolve(intent, message, state["evidence"])
+        if self.resolved_observer:
+            self.resolved_observer(intent)
         if not await run_in_threadpool(session_by_digest, self.engine, job.session.key, self.now()):
             return {"code": "SESSION_ENDED", "message": "Sign in again before continuing."}
         rules, city = await run_in_threadpool(save_intent_rules, self.engine, job, intent_rules(intent, message))

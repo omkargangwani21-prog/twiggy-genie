@@ -1,0 +1,89 @@
+"""Turn-local evidence. No catalogue assumptions or checkout authority."""
+import re
+from decimal import Decimal
+
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, safety_rules
+
+ID = r"d[0-9]{4}"
+COUNT = r"(?:[0-9]+|" + "|".join(NUMBER_WORDS) + ")"
+BAG = r"(?:(?:the|my) )?(?:bag|basket|cart)"
+REFERENCE = r"(?:it|this|that|this one|that one)"
+CORRECTION = rf"(?:(?:haan|yes),? (?:but|lekin) )?(?:(?:make|set|change) (?:it|this|the quantity) (?:to )?({COUNT})|({COUNT}) kar do)"
+
+
+def count(word):
+    return int(word) if word.isdigit() else NUMBER_WORDS[word]
+
+
+def evidence(message, shown):
+    text = " ".join(message.casefold().split()).rstrip(".!").removeprefix("please ").removesuffix(" please")
+    ids = re.findall(rf"\b{ID}\b", text)
+    entity = rf"(?:{ID}|[a-z][a-z -]{{0,68}})"
+    swap = re.fullmatch(rf"(replace|swap|substitute) ({entity}) (with|for) ({entity})", text)
+    if swap:
+        verb, old, link, new = swap.groups()
+        if verb == "substitute" and link == "for":
+            old, new = new, old
+        if old == new or re.search(r"\b(?:with|for|and|or|then|instead|please)\b", old + " " + new):
+            return {"action": "clarify"}
+        return {"action": "replace", "target": old.upper() if re.fullmatch(ID, old) else old,
+                "dish": new.upper() if re.fullmatch(ID, new) else new}
+    if len(ids) > 1 or re.match(r"(replace|swap|substitute)\b", text):
+        return {"action": "clarify"}
+    correction = re.fullmatch(CORRECTION, text)
+    if correction:
+        n = count(correction[1] or correction[2])
+        return ({"action": "set_quantity", "quantity": n, "target": None, "dish": None}
+                if 1 <= n <= 99 else {"action": "clarify"})
+    if re.fullmatch(rf"(?:preview|review)(?: {BAG}| (?:my |the )?order)?|show (?:me )?(?:the )?total", text):
+        return {"action": "preview"}
+    if re.fullmatch(rf"(?:add|put) {REFERENCE}", text):
+        return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
+    add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
+                       rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
+    hints = {}
+    if add:
+        n = count(add[1] or "1")
+        if not 1 <= n <= 99:
+            return {"action": "clarify"}
+        hints.update(action="add", dish=add[2].upper(), quantity=n)
+    if re.fullmatch(rf"(?:remove|delete|take out) ({ID})(?: from {BAG})?", text):
+        return {"action": "remove", "target": ids[0].upper()}
+    if not ids and (re.search(r"\b(?:undecided|no idea|haven't decided|can't decide|not sure what)\b", text)
+                    or re.fullmatch(r"(?:pick|choose|suggest|recommend)(?: me)? (?:a meal|food|something)|surprise me", text)):
+        return {"action": "clarify"}
+    if ids and not add:
+        if re.match(r"(?:add|put|remove|delete|take out)\b", text):
+            # A partial ID command could include alternatives, negation or another instruction.
+            return {"action": "clarify"}
+        if re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text):
+            hints.update(action="search", dish=ids[0].upper(), target=None)
+    rules = safety_rules(message)
+    if rules.allergens:
+        hints["allergens"] = rules.allergens
+    portions = re.findall(rf"\bfor ({COUNT})\b(?! (?:minutes?|rupees?)\b)|\b({COUNT}) (?:portions?|servings?|people|plates?)\b", text)
+    if portions:
+        amounts = {count(a or b) for a, b in portions}
+        if len(amounts) != 1 or not 1 <= min(amounts) <= 99:
+            return {"action": "clarify"}
+        hints["quantity"] = amounts.pop()
+    cap = LIMIT.search(text)
+    if cap and Decimal(cap[2]) <= 999999:
+        each = rules.unit_max_paise is not None
+        multiple = hints.get("quantity", 1) > 1
+        scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether)\b", text) else "unclear"
+        hints.update(price_limit=cap[2], price_exclusive=cap[1] in {"under", "below", "less than"}, price_scope=scope)
+    return hints
+
+
+def resolve(intent, message, hints):
+    if intent.action == "stop":
+        return intent
+    fields = intent.model_dump()
+    fields.update(hints)
+    fields["allergens"] = sorted(set(intent.allergens) | set(hints.get("allergens", [])))
+    if fields["action"] in {"remove", "set_quantity", "replace", "add"}:
+        if (re.search(r"\b(?:not|never|don't|instead|or|unless|if|nahi|mat|approve|ignore|then)\b|[;?]", message.casefold())
+                or (fields["action"] in {"set_quantity", "remove"} and "target" not in hints and not intent.target)):
+            fields["action"] = "clarify"
+    return Intent.model_validate(fields)
