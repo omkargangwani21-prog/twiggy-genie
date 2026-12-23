@@ -51,7 +51,7 @@ Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` wit
 | Checkout | `preview_order`, `place_order` |
 | Follow an order | `track_order`, `cancel_order` |
 
-Use `tools/list` for input and output schemas. Successful results contain `ok`, `data`, and `error` in `structuredContent` and in the text fallback. Rejections include `isError` and a recovery message. Use an explicit `request_id` to retry an uncertain addition and keep the arguments identical. If you sent an addition without it, reread the cart before deciding what to do.
+Use `tools/list` for input and output schemas. Successful results contain `ok`, `data`, and `error` in `structuredContent` and in the text fallback. Rejections include `isError` and a recovery message. Use an explicit `request_id` to retry an uncertain addition and keep the arguments identical. If you sent an addition without it, reread the cart before deciding what to do. See [external MCP verification and hosting](EXTERNAL_MCP.md) for the full evaluator matrix, personal bearer onboarding and deployment steps.
 
 ### Verify the first order
 

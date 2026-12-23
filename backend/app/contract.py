@@ -53,6 +53,10 @@ class EvalProfile(StrictModel):
         return sorted(set(values))
 
 
+class EvalToken(StrictModel):
+    token: str
+
+
 class Empty(StrictModel):
     pass
 

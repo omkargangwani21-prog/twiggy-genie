@@ -80,7 +80,9 @@ def make_mcp_service(commerce):
             name=name, description=tool.description, inputSchema=tool.arguments.model_json_schema(),
             outputSchema={"type": "object", **TypeAdapter(c.Success[tool.result] | c.Failure).json_schema()},
             annotations=types.ToolAnnotations(
-                readOnlyHint=tool.read_only, destructiveHint=name in {"cancel_order", "remove_from_cart", "replace_cart_item"},
+                readOnlyHint=tool.read_only, destructiveHint=name in {
+                    "cancel_order", "place_order", "remove_from_cart", "replace_cart_item", "set_cart_quantity",
+                },
                 idempotentHint=tool.read_only or tool.idempotent, openWorldHint=False,
             ),
         )
@@ -140,6 +142,11 @@ def make_mcp_service(commerce):
         if user_id is None:
             await JSONResponse({"detail": "A valid MCP bearer is required."}, status_code=401,
                                headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})(scope, receive, send)
+            return
+        # This endpoint serves request-scoped JSON. It has no standalone event stream or session to delete.
+        if scope["method"] in {"GET", "DELETE"}:
+            await JSONResponse({"detail": "Send MCP requests using POST."}, status_code=405,
+                               headers={"Allow": "POST", "Cache-Control": "no-store"})(scope, receive, send)
             return
         context = mcp_owner.set(user_id)
 

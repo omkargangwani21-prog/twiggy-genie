@@ -1,7 +1,7 @@
 from collections import defaultdict
 from math import asin, ceil, cos, radians, sin, sqrt
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from backend.app.constraints import Rules, contains_phrase, minimum, strongest_diet
 from backend.app.contract import (
@@ -156,8 +156,8 @@ def read_menu(connection, profile, address, args: Menu) -> MenuPage:
                             "Search for a restaurant in your current city.")
     extra_minutes = travel_minutes(venue, address)
     query = select(dishes).where(dishes.c.restaurant_id == args.restaurant_id)
-    if args.query:
-        query = query.where(dishes.c.name.icontains(args.query, autoescape=True))
+    if term := (args.query or "").strip():
+        query = query.where(or_(dishes.c.id == term.upper(), dishes.c.name.icontains(term, autoescape=True)))
     if args.max_price is not None:
         query = query.where(dishes.c.price_paise <= to_paise(args.max_price))
     if args.min_spice is not None:

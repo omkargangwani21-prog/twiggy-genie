@@ -14,7 +14,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from backend.app.agent import AgentWorker
 from backend.app.commerce import Commerce
-from backend.app.contract import CommerceError, EvalProfile
+from backend.app.contract import CommerceError, EvalProfile, EvalToken
 from backend.app.db import dishes, make_engine, restaurants
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.inference import InferenceGate
@@ -95,8 +95,8 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
             raise HTTPException(503, "The catalogue is not ready.") from None
         return {"status": "ready"}
 
-    @app.post("/api/eval/token")
-    def eval_token(profile: EvalProfile, request: Request):
+    @app.post("/api/eval/token", response_model=EvalToken)
+    def eval_token(profile: EvalProfile, request: Request) -> EvalToken:
         client = request.client.host if request.client else "unknown"
         try:
             raw = issue_eval_token(engine, profile, client, commerce.now())
@@ -105,7 +105,7 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
                                 headers={"Retry-After": str(ISSUE_WINDOW)}) from None
         except (SQLAlchemyError, CatalogUnavailable):
             raise HTTPException(503, "Evaluator identity is unavailable.") from None
-        return JSONResponse({"token": raw}, headers={"Cache-Control": "no-store"})
+        return EvalToken(token=raw)
 
     app.include_router(web_router)
 
