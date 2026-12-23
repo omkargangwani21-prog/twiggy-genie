@@ -1,0 +1,111 @@
+import hashlib
+import json
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from backend.app.main import create_app
+from backend.app.nebius import ENDPOINT, NebiusAdapter, VerifiedModel, configured_adapter
+from backend.app.web_tables import inference_accounts, inference_reservations
+from conftest import rows
+from test_web_agent import ORIGIN, payloads, rate_account, signup, turn
+
+
+@pytest.fixture
+def provider(engine, clock):
+    key = "fixture-only"
+    config = VerifiedModel(
+        account_id="nebius-dev", model="fixture/text", rate_version="review1",
+        key_sha256=hashlib.sha256(key.encode()).hexdigest(), input_cap=8192,
+        input_micro_per_million=1000000, output_micro_per_million=2000000,
+        credit_expires=clock()+7200, pricing_expires=clock()+7200, no_overage=True,
+        completion_includes_reasoning=True, shared_endpoint=True, user_confirmed=True,
+    )
+    rate_account(engine, clock, id=config.account_id, mode="live", model=config.model,
+                 rate_version=config.rate_version, extra_micro=0)
+    requests, replies = [], []
+
+    def respond(request):
+        assert str(request.url) == ENDPOINT
+        assert request.headers["Authorization"] == "Bearer " + key
+        requests.append(json.loads(request.content))
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx2.Response(200, json=reply)
+
+    adapter = NebiusAdapter(config, SecretStr(key), transport=httpx2.MockTransport(respond))
+    app = create_app(engine, clock, intent_adapter=adapter, inference_enabled=True)
+    app.state.agent.transport = httpx2.ASGITransport(app=app)
+    with TestClient(app, base_url=ORIGIN) as client:
+        yield client, signup(client), requests, replies, config
+
+
+def completion(content, tokens=20, finish="stop"):
+    return {"model": "fixture/text", "usage": {"prompt_tokens": 100, "completion_tokens": tokens,
+            "total_tokens": 100 + tokens}, "choices": [{"finish_reason": finish,
+            "message": {"role": "assistant", "content": json.dumps(content)}}]}
+
+
+def test_wire_context_settlement_and_approval(provider, engine):
+    client, headers, requests, replies, config = provider
+    replies.extend([completion({"action": "add", "dish": "D1003"}), completion({"action": "preview"})])
+    turn(client, headers, "one", text="add D1003")
+    _, events = turn(client, headers, "two", text="review")
+    quote = payloads(events, "preview_ready")[0]
+    assert quote["total"] == 228 and not client.get("/api/orders").json()
+    request = requests[-1]
+    assert request["response_format"]["type"] == "json_schema" and request["max_tokens"] == 512
+    state = json.loads(request["messages"][1]["content"])["state"]
+    assert state["cart"] == [{"dish_id": "D1003", "name": "Kadai Paneer", "quantity": 1}]
+    assert "address" not in state and "confirmation_id" not in str(request)
+    turn(client, headers, "approve", action={"type": "approve", "approval_id": quote["approval_id"]})
+    assert len(client.get("/api/orders").json()) == 1 and len(requests) == 2
+    assert [r["settled_micro"] for r in rows(engine, inference_reservations)] == [140, 140]
+
+
+@pytest.mark.parametrize("reply,settled", [
+    (completion({"action": "place_order", "approval_id": "invented"}), 140),
+    (completion({"action": "preview"}, finish="length"), 140),
+    (completion({"action": "search"}, tokens=513), None),
+    (completion({"action": "search"}) | {"model": "unreviewed/model"}, None),
+    (TimeoutError("private network detail"), None),
+    ({"usage": {}}, None),
+])
+def test_unsafe_or_uncertain_response(provider, engine, reply, settled):
+    client, headers, requests, replies, _ = provider
+    replies.append(reply)
+    _, events = turn(client, headers, "failed", text="review")
+    assert payloads(events, "error") and not payloads(events, "tool_started")
+    assert "private network detail" not in str(events)
+    assert len(requests) == 1 and not client.get("/api/orders").json()
+    assert rows(engine, inference_reservations)[0]["settled_micro"] == settled
+    if settled is None:
+        assert not rows(engine, inference_accounts)[0]["enabled"]
+        assert client.get("/api/capabilities").json()["inference"] == "off"
+        turn(client, headers, "after-failure", text="review")
+        assert len(requests) == 1
+
+
+def test_verification_and_no_implicit_credentials(provider, clock, monkeypatch):
+    client, headers, requests, _, config = provider
+    monkeypatch.delenv("TWIGGY_INFERENCE", raising=False)
+    assert configured_adapter() is None
+    monkeypatch.setenv("TWIGGY_INFERENCE", "nebius")
+    monkeypatch.setenv("TWIGGY_VERIFIED_MODEL", config.model_dump_json())
+    monkeypatch.setenv("NEBIUS_API_KEY", "wrong-fixture")
+    assert configured_adapter() is None
+    config.pricing_expires = clock()
+    _, events = turn(client, headers, "expired", text="review")
+    assert payloads(events, "error") and not requests
+
+
+def test_ungrounded_edit_does_not_change_the_only_item(provider):
+    client, headers, requests, replies, _ = provider
+    client.post("/api/cart/items", headers=headers, json={"dish_id": "D1003"}).raise_for_status()
+    replies.append(completion({"action": "remove", "target": "D1003"}))
+    _, events = turn(client, headers, "wrong-item", text="remove the rice")
+    assert "Which cart item" in payloads(events, "text_delta")[0]["text"]
+    assert client.get("/api/cart").json()["total"] == 228

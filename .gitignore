@@ -6,6 +6,7 @@
 /frontend/dist/
 /frontend/test-results/
 /frontend/playwright-report/
+/reports/
 /data/
 .env
 *.sqlite*

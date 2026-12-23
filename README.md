@@ -75,7 +75,7 @@ Send an owner-scoped `POST /api/chat/turns` request with a unique `client_turn_i
 
 The `preview_ready` event supplies an `approval_id` for an explicit user action. Send `{"type":"approve","approval_id":"…"}` in the next turn's `action` after the user reviews the amount. A high-value order produces a separate second reference. A stop action uses `{"type":"stop"}`. Typed model output has no placement or approval field. Conversational restrictions persist across turns and apply to the owner's manual checkout and MCP calls. Use a deliberate, versioned profile edit with `reset_chat_constraints: true` to clear them.
 
-The app factory accepts a test intent adapter. Deterministic tests exercise the actual SDK and server with test-generated proposals and usage. The default container ships without a model adapter or a funded inference account. Unavailable inference emits a chat error while manual commerce remains usable.
+The app factory accepts a test intent adapter. Deterministic tests exercise the actual SDK and server with test-generated proposals and usage. The Nebius adapter starts disabled. Unavailable inference emits a chat error while manual commerce remains usable. See [model configuration and evaluation](INFERENCE.md).
 
 ## Deploy and verify
 

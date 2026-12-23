@@ -1,0 +1,110 @@
+"""One explicitly verified shared endpoint. No provider discovery, retries or fallback."""
+import hashlib
+import json
+import os
+from typing import Literal
+
+import httpx2
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+from backend.app.inference import InferenceReply, Usage
+
+
+ENDPOINT = "https://api.tokenfactory.nebius.com/v1/chat/completions"
+
+
+class VerifiedModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    account_id: Literal["nebius-dev", "nebius-production"]
+    model: str = Field(pattern=r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", max_length=100)
+    rate_version: str = Field(min_length=1, max_length=80)
+    key_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    input_micro_per_million: int = Field(ge=0)
+    output_micro_per_million: int = Field(ge=0)
+    # Reserve the entire verified provider input capacity, including chat templating.
+    input_cap: int = Field(ge=1, le=1_048_576)
+    credit_expires: int
+    pricing_expires: int
+    no_overage: Literal[True]
+    completion_includes_reasoning: Literal[True]
+    shared_endpoint: Literal[True]
+    user_confirmed: Literal[True]
+
+
+class NebiusAdapter:
+    mode = "live"
+
+    def __init__(self, config: VerifiedModel, key: SecretStr, *, transport=None):
+        if not key.get_secret_value() or hashlib.sha256(key.get_secret_value().encode()).hexdigest() != config.key_sha256:
+            raise ValueError("Credential does not match the reviewed configuration.")
+        self.config, self._key, self._transport = config, key, transport
+        self.account_id, self.model, self.rate_version = config.account_id, config.model, config.rate_version
+
+    def verified(self, account, now, bucket):
+        config = self.config
+        dev = self.account_id == "nebius-dev"
+        return (
+            min(config.credit_expires, config.pricing_expires, account["verified_until"]) > now + 60
+            and account["input_micro_per_million"] == config.input_micro_per_million
+            and account["output_micro_per_million"] == config.output_micro_per_million
+            and account["extra_micro"] == 0
+            and account["lifetime_limit_micro"] <= (18_000_000 if dev else 16_000_000)
+            and (bucket != "screening" or dev and account["screening_limit_micro"] <= 2_000_000)
+        )
+
+    def input_token_upper_bound(self, payload):
+        return self.config.input_cap
+
+    async def extract(self, payload, max_output_tokens):
+        data = json.loads(payload)
+        schema = data.pop("schema")
+        instructions = data.pop("instructions")
+        request = {
+            "model": self.model, "temperature": 0, "max_tokens": max_output_tokens,
+            "stream": False, "n": 1,
+            "messages": [{"role": "system", "content": instructions},
+                         {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "intent", "schema": schema}},
+        }
+        async with httpx2.AsyncClient(timeout=20, follow_redirects=False, trust_env=False,
+                                      transport=self._transport) as client:
+            async with client.stream("POST", ENDPOINT, json=request, headers={
+                "Authorization": "Bearer " + self._key.get_secret_value(),
+                "Accept-Encoding": "identity",
+            }) as response:
+                response.raise_for_status()
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    raw.extend(chunk)
+                    if len(raw) > 131072:
+                        raise ValueError("Oversized provider response.")
+        result = json.loads(raw)
+        if result.get("model") != self.model:
+            raise ValueError("Provider model requires billing reconciliation.")
+        usage = result["usage"]
+        incoming, outgoing = usage["prompt_tokens"], usage["completion_tokens"]
+        if (type(incoming) is not int or incoming <= 0 or type(outgoing) is not int or outgoing < 0
+                or type(usage.get("total_tokens")) is not int
+                or usage.get("total_tokens") != incoming + outgoing):
+            raise ValueError("Unreconciled provider usage.")
+        # Even refused or truncated completions consume tokens. Settle before rejecting the intent.
+        content = ""
+        choices = result.get("choices") or []
+        if len(choices) == 1:
+            choice = choices[0]
+            message = choice.get("message") or {}
+            if (choice.get("finish_reason") == "stop" and message.get("role") == "assistant"
+                    and not any(message.get(k) for k in ("tool_calls", "function_call", "refusal"))
+                    and isinstance(message.get("content"), str)):
+                content = message["content"]
+        return InferenceReply(content, Usage(incoming, outgoing))
+
+
+def configured_adapter():
+    if os.getenv("TWIGGY_INFERENCE") != "nebius":
+        return None
+    try:
+        config = VerifiedModel.model_validate_json(os.environ["TWIGGY_VERIFIED_MODEL"])
+        return NebiusAdapter(config, SecretStr(os.environ["NEBIUS_API_KEY"]))
+    except (KeyError, ValueError):
+        return None

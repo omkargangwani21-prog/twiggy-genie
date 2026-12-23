@@ -49,7 +49,7 @@ function App() {
       : matchMedia("(prefers-color-scheme:dark)").matches,
   );
   const [profile, set] = useState<Profile | null>(),
-    [test, mode] = useState(false),
+    [inference, mode] = useState("off"),
     [signup, toggle] = useState(false),
     [error, report] = useState(""),
     [busy, wait] = useState(false);
@@ -60,8 +60,7 @@ function App() {
     report("");
     try {
       mode(
-        (await api<{ inference: string }>("/capabilities")).inference ===
-          "test",
+        (await api<{ inference: string }>("/capabilities")).inference,
       );
       set(await api<Profile>("/me"));
     } catch (e) {
@@ -106,7 +105,7 @@ function App() {
     return (
       <Kitchen
         initial={profile}
-        test={test}
+        inference={inference}
         appearance={appearance}
         exit={() => {
           set(null);
@@ -188,15 +187,16 @@ type Panel =
   | "";
 function Kitchen({
   initial,
-  test,
+  inference,
   appearance,
   exit,
 }: {
   initial: Profile;
-  test: boolean;
+  inference: string;
   appearance: React.ReactNode;
   exit: () => void;
 }) {
+  const chatEnabled = ["test", "live"].includes(inference);
   const [me, profile] = useState(initial),
     [cart, bag] = useState<Bag>(),
     [places, restaurants] = useState<Restaurant[]>([]),
@@ -465,7 +465,7 @@ function Kitchen({
   }
   function ask(text: string) {
     if (!text.trim()) return;
-    if (test) void run(() => send(text.trim()));
+    if (chatEnabled) void run(() => send(text.trim()));
     else
       void run(async () => {
         const r = await api<{ restaurants: Restaurant[] }>(
@@ -573,26 +573,26 @@ function Kitchen({
         ref={composer}
         required
         autoComplete="off"
-        aria-label={test ? "Ask Genie" : "Search dishes"}
-        maxLength={test ? 1000 : 100}
+        aria-label={chatEnabled ? "Ask Genie" : "Search dishes"}
+        maxLength={chatEnabled ? 1000 : 100}
         value={input}
         onChange={(e) => type(e.target.value)}
         placeholder={
-          test ? "Ask for paneer under ₹250…" : "Search dishes by name…"
+          chatEnabled ? "Ask for paneer under ₹250…" : "Search dishes by name…"
         }
       />
       <Voice
         transcript={(s) => {
-          type(s.slice(0, test ? 1000 : 100));
+          type(s.slice(0, chatEnabled ? 1000 : 100));
           focus();
         }}
       />
       <button aria-label="Send" className="ask" disabled={busy}>
-        {test ? <ArrowUp /> : <Search />}
+        {chatEnabled ? <ArrowUp /> : <Search />}
       </button>
     </form>
   );
-  const options = test
+  const options = chatEnabled
     ? chat
       ? ["Mild only", "Review", "Stop checkout"]
       : ["Paneer under ₹250", "Mild only", "Kuch teekha"]
@@ -647,14 +647,14 @@ function Kitchen({
       </header>
       <main>
         <div className="notice">
-          {test ? "Test adapter · No live AI" : "Manual search · AI offline"} ·
+          {inference === "test" ? "Test adapter · No live AI" : inference === "live" ? "Nebius · Metered chat" : "Manual search · AI offline"} ·
           Simulated orders
         </div>
         {rulesText && <p className="rules">Chat filters · {rulesText}</p>}
         {!panel && alert}
         {!chat && log.length > 0 && (
           <button onClick={() => switchRoom(true)}>
-            ← Back to {test ? "conversation" : "search"}
+            ← Back to {chatEnabled ? "conversation" : "search"}
           </button>
         )}
         {!panel &&

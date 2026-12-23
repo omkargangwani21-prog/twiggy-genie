@@ -10,7 +10,7 @@ from sqlalchemy import select
 from backend.app.browser import BrowserSession
 from backend.app.constraints import Rules, merge_rules, safety_rules
 from backend.app.contract import OpaqueId, StrictModel
-from backend.app.db import confirmations, profiles, transaction, upsert
+from backend.app.db import cart_items, carts, confirmations, dishes, profiles, transaction, upsert
 from backend.app.identity import digest
 from backend.app.web_tables import conversations, order_constraints, turn_events, turns
 
@@ -195,7 +195,14 @@ def context_for_turn(engine, owner):
         profile = connection.execute(select(profiles).where(profiles.c.user_id == owner)).mappings().one()
         rules = _current_rules(connection, owner)
         conversation = _owned_conversation(connection, owner)
+        lines = connection.execute(select(
+            cart_items.c.dish_id, dishes.c.name, cart_items.c.quantity,
+        ).select_from(cart_items.join(carts).join(dishes, dishes.c.id == cart_items.c.dish_id)).where(
+            carts.c.user_id == owner, carts.c.closed_at.is_(None),
+        ).order_by(cart_items.c.dish_id).limit(25)).mappings()
         return {"city": profile["city"], "diet": profile["diet"], "rules": rules.model_dump(mode="json"),
+                "cart": [dict(line) for line in lines], "allergens": profile["allergens"],
+                "budget_paise": profile["budget_paise"],
                 "shown": conversation["shown"]}
 
 

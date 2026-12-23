@@ -28,6 +28,8 @@ EXPLICIT_COMMANDS = {
 def _portions(text, action, proposed):
     text = text.casefold().strip()
     if action == "set_quantity":
+        # In "teen kar do", the last word is a verb, not a second quantity.
+        text = re.sub(r"\bkar\s+do\b", "", text)
         values = {int(value) if value.isdigit() else NUMBER_WORDS[value] for value in re.findall(QUANTITY_PATTERN, text)}
         if len(values) != 1:
             return None
@@ -51,7 +53,9 @@ def _portions(text, action, proposed):
 
 def _line(cart, target, text):
     items = cart.items
-    if target and contains_phrase(text, target):
+    if target:
+        if not contains_phrase(text, target):
+            return None
         term = target.casefold()
         items = [item for item in items if term in {item.line_id.casefold(), item.dish_id.casefold()}
                  or contains_phrase(item.name, term)]
@@ -149,7 +153,8 @@ class AgentWorker:
                 return None
             line = _line(cart, intent.target, message)
             if line is None:
-                await self.say(job, "Which cart item should change?" if cart.items else "There is no current cart item to change.")
+                await self.say(job, "Which cart item should change?" if cart.items else
+                               "There is no current cart item to change. Which dish would you like?")
                 return None
             args = {"line_id": line.line_id, "expected_version": cart.version}
             if intent.action == "set_quantity":

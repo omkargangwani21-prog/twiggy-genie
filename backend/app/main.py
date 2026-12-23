@@ -19,6 +19,7 @@ from backend.app.db import dishes, make_engine, restaurants
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.inference import InferenceGate
 from backend.app.mcp_api import make_mcp_service
+from backend.app.nebius import configured_adapter
 from backend.app.web_routes import router as web_router
 from backend.app.web_tables import web_sessions
 
@@ -110,9 +111,10 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
 
     @app.get("/api/capabilities")
     def capabilities():
-        # Only controlled test adapters are available in this build.
-        testing = inference_enabled and getattr(intent_adapter, "mode", None) == "test"
-        return {"inference": "test" if testing else "off"}
+        mode = getattr(intent_adapter, "mode", "off") if inference_enabled else "off"
+        if mode == "live" and not app.state.agent.inference.available():
+            mode = "off"
+        return {"inference": mode}
 
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if (dist / "index.html").is_file():
@@ -126,4 +128,5 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     return app
 
 
-app = create_app()
+adapter = configured_adapter()
+app = create_app(intent_adapter=adapter, inference_enabled=adapter is not None)
