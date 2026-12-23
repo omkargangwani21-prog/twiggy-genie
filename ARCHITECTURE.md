@@ -4,6 +4,8 @@
 flowchart LR
     E["Evaluator"] -->|"POST /api/eval/token"| I["FastAPI identity route"]
     C["Independent MCP client"] -->|"MCP /mcp with bearer"| M["MCP SDK transport and typed tools"]
+    B["React kitchen"] <-->|"Session, chat turns, SSE"| A["Web API and controller"]
+    A -->|"Loopback MCP with session-bound grant"| M
     M --> S["Commerce service"]
     I --> D[("SQLAlchemy and Alembic database")]
     S --> D
@@ -32,6 +34,8 @@ For the walkthrough, trace what happens when you add a second D1003. The cart ve
 Browser accounts use Argon2id. Session and CSRF digests are stored separately from the catalogue and commerce data. Login replaces the previous session on that browser. An internal MCP grant expires within two minutes and is valid only while its associated browser session is valid. The official MCP client uses the app's fixed loopback address with the configured `PORT`. The controller uses the same Streamable HTTP endpoint as external evaluators.
 
 The controller validates one bounded intent with a strict schema. Deterministic guards inspect explicit commands and restrictions, and the catalogue tool supplies typed facts for recommendations. The policy merges restrictions at the account's cart boundary. Persisted exclusions, active destination, cuisine, spice, ETA and budget limits therefore survive navigation and apply to direct commerce too. A profile update or policy change invalidates existing previews through the profile version.
+
+In quick-command mode the controller parses supported commands without an inference provider. A follow-up can reuse a single recently shown dish. A quantity correction without a dish name requires one cart line. The controller submits the edit through MCP, and reviewing again produces a new quote tied to the updated cart. The browser must send a separate approval action before placement.
 
 One turn per account can execute at a time. The database deduplicates client turn IDs and records sanitized SSE events with increasing IDs. Approval references are session-bound and claimed before calling MCP. The original quote and second-stage challenge stay on the server. An interrupted turn eventually expires and supplies a terminal event. It does not automatically replay a write. Use the cart and orders to reconcile an uncertain operation.
 

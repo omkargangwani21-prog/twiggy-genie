@@ -2,13 +2,15 @@
 
 Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Live model inference is off by default.
 
+The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients use its `/mcp` endpoint. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
+
 ## React kitchen
 
 The Docker image builds the React frontend and serves it at `/` from FastAPI.
 Use the same HTTPS origin for the browser, API and event streams. Set
 `TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
 
-For local browser tests, install the Python development requirements and set
+For local browser tests, activate the Python virtual environment and set
 `TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with
 `npm ci` in `frontend`, then run `npm test` from that directory. Playwright
 uses Edge by default. The fixtures start on loopback ports 8731 and 8732 with
@@ -18,15 +20,18 @@ commerce. The built app labels its current mode.
 
 ## Run locally
 
-Use Python 3.12. Run the commands from this repository. Get the [official Twiggy Genie v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) and set `TWIGGY_DATASET` to its path. The seed command verifies the archive checksum and original IDs before writing. Keep the ZIP unmodified.
+Use Python 3.12 and Node.js 24 for the browser build. Run the commands from the repository root. Get the [official Twiggy Genie v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) and set `TWIGGY_DATASET` to its path. The seed command verifies the archive checksum and original IDs before writing. Keep the ZIP unmodified.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 $env:TWIGGY_DATASET = 'C:\path\to\1797832421911-twiggy_genie_v1.zip'
+$env:TWIGGY_INFERENCE = 'off'
 .\.venv\Scripts\python.exe -m backend.app migrate
 .\.venv\Scripts\python.exe -m backend.app seed
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q -k 'not test_all_official_profiles_are_exercised_without_a_model'
+npm --prefix frontend ci
+npm --prefix frontend run build
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -41,7 +46,7 @@ $twiggyEval = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/eva
   -ContentType 'application/json' -Body '{"diet":"veg","allergens":[],"city":"Pune","budget":2500}'
 ```
 
-Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` with `Authorization: Bearer <token>`. Keep your bearer private. For Inspector, add this header in its connection settings. Clients must support custom bearer headers.
+Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` with `Authorization: Bearer <token>`. For a hosted rehearsal, use `https://twiggy-genie-ua67.onrender.com` for both token issuance and `/mcp`. Keep your bearer private. For Inspector, add this header in its connection settings. Clients must support custom bearer headers.
 
 | Operation | MCP tools |
 |---|---|
@@ -103,4 +108,10 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 - The updated image passed `pip check` and the independent, 12-tool MCP smoke against a freshly migrated and seeded PostgreSQL database.
 - Two isolated browser sessions each placed a simulated ₹228 order through a running local Uvicorn process. The controller negotiated MCP over actual loopback HTTP, streamed the approved receipts over SSE, and settled four synthetic reservations. The tests used controlled intent responses.
 
-The browser API, React kitchen, controller, approval controls, SSE and inference ledger are implemented. Live provider verification, permanent hosting and the official intent evaluation remain pending. See [architecture](ARCHITECTURE.md) for the transaction details.
+### Hosted rehearsal of `73b6d38`
+
+- Independent TypeScript MCP SDK over public HTTPS listed 12 tools, quoted and placed one ₹409 simulated order, tracked it and cancelled it. The end-to-end run took 2.34 seconds and used scripted test approval. An interactive client must ask the user to approve the displayed quote.
+- Chrome at 390 × 844 used quick commands with inference off. Review showed ₹456 and the account had no orders. One order appeared after explicit UI approval and was then cancelled. The browser run took 13.53 seconds.
+- Both runs verified a responsive service. The earlier first evaluator POST after genuine idle returned HTTP 502, and we have no confirmed evaluator timing policy. The official intent evaluation is pending.
+
+See [architecture](ARCHITECTURE.md) for the transaction details.
