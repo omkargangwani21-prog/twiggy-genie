@@ -1,8 +1,11 @@
+import shutil
+
 import pytest
 from sqlalchemy import text
 
 from backend.app.deployment import validate_production
 from backend.app.db import transaction
+from backend.app import bootstrap
 
 
 def hosted_config():
@@ -36,3 +39,34 @@ def test_readiness_rejects_old_schema_even_with_seeded_catalogue(client, engine)
         connection.execute(text("UPDATE alembic_version SET version_num = '0001_commerce'"))
     assert client.get("/healthz").status_code == 200
     assert client.get("/readyz").status_code == 503
+
+
+def test_bootstrap_catalogue_is_explicit_and_idempotent(engine, dataset, monkeypatch):
+    if engine.dialect.name != "postgresql":
+        with pytest.raises(ValueError, match="PostgreSQL"):
+            bootstrap.bootstrap_catalogue(engine)
+        return
+    for name, value in hosted_config().items():
+        monkeypatch.setenv(name, value)
+    downloads = []
+
+    def fixture_download(path):
+        downloads.append(path)
+        shutil.copyfile(dataset, path)
+
+    monkeypatch.setattr(bootstrap, "_download", fixture_download)
+    assert not bootstrap.bootstrap_catalogue(engine)["seeded"]
+    assert downloads == []
+    with transaction(engine, write=True) as connection:
+        connection.execute(text("DELETE FROM dishes WHERE id = 'D1003'"))
+    with pytest.raises(ValueError, match="partially seeded"):
+        bootstrap.bootstrap_catalogue(engine)
+    assert downloads == []
+    with transaction(engine, write=True) as connection:
+        connection.execute(text("DELETE FROM dishes"))
+        connection.execute(text("DELETE FROM restaurants"))
+    assert bootstrap.bootstrap_catalogue(engine) == {
+        "restaurants": 120, "dishes": 3000, "intents": 40, "seeded": True,
+    }
+    assert not bootstrap.bootstrap_catalogue(engine)["seeded"]
+    assert len(downloads) == 1 and not downloads[0].exists()

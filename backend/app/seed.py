@@ -75,20 +75,24 @@ def load_dataset(path: Path):
     return venues, menu, intents
 
 
-def seed_database(engine, path=None):
-    path = Path(path or os.getenv("TWIGGY_DATASET", "data/twiggy_genie_v1.zip"))
+def seed_catalogue(connection, path: Path):
     venues, menu, intents = load_dataset(path)
     venue_rows = [row.model_dump() for row in venues]
     menu_rows = [{**row.model_dump(exclude={"price"}), "price_paise": to_paise(row.price)} for row in menu]
 
-    with transaction(engine, write=True) as connection:
-        for table, rows in ((restaurants, venue_rows), (dishes, menu_rows)):
-            statement = upsert(connection, table)
-            connection.execute(
-                statement.on_conflict_do_update(
-                    index_elements=[table.c.id],
-                    set_={column.name: statement.excluded[column.name] for column in table.c if column.name != "id"},
-                ),
-                rows,
-            )
+    for table, rows in ((restaurants, venue_rows), (dishes, menu_rows)):
+        statement = upsert(connection, table)
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=[table.c.id],
+                set_={column.name: statement.excluded[column.name] for column in table.c if column.name != "id"},
+            ),
+            rows,
+        )
     return {"restaurants": len(venues), "dishes": len(menu), "intents": len(intents)}
+
+
+def seed_database(engine, path=None):
+    path = Path(path or os.getenv("TWIGGY_DATASET", "data/twiggy_genie_v1.zip"))
+    with transaction(engine, write=True) as connection:
+        return seed_catalogue(connection, path)
