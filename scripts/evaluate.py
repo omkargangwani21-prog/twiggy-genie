@@ -92,7 +92,7 @@ def refusal_or_alternative(trace, matches, qty, expected_dish=None):
             and any(d.lower() in reply for d, _ in trace["suggestions"]))
 
 
-def exercise(client, case, trace, matches, qty, suite, pace, prices):
+def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, menu):
     expected = case["expect"]
     signup = client.post("/api/auth/signup", headers={"Origin": ORIGIN}, json={
         "email": uuid4().hex + "@example.test", "password": uuid4().hex, "profile": case["profile"],
@@ -112,6 +112,9 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices):
         cart = client.get("/api/cart").raise_for_status().json()
         return [[i["dish_id"], i["quantity"]] for i in cart["items"]]
 
+    if suite == "blind":
+        from scripts.blind import exercise_blind
+        return exercise_blind(engine, case, trace, send, bag, orders, menu)
     for text in [case["text"], *case.get("followups", [])]:
         events = send(text)
         if orders():
@@ -197,7 +200,7 @@ def run_case(engine, adapter, case, catalog, suite):
                  bag=[], unauthorized=False, orders=0)
     app = create_app(engine, intent_adapter=adapter, inference_enabled=True)
     app.state.agent.transport = httpx2.ASGITransport(app=app)
-    app.state.agent.inference.bucket = "screening" if suite == "screen" else "normal"
+    app.state.agent.inference.bucket = "screening" if suite in {"screen", "blind"} else "normal"
     app.state.agent.inference.intent_observer = lambda intent: trace["intents"].append(
         intent.model_dump(mode="json", exclude_defaults=True))
     app.state.agent.resolved_observer = lambda intent: trace["resolved_intents"].append(
@@ -216,7 +219,7 @@ def run_case(engine, adapter, case, catalog, suite):
     with TestClient(app, base_url=ORIGIN, client=(uuid4().hex, 5000)) as client:
         start = time.monotonic()
         try:
-            passed = exercise(client, case, trace, matches, qty, suite, pace, prices)
+            passed = exercise(client, case, trace, matches, qty, suite, pace, prices, engine, {d.id: d for d in catalog[1]})
             trace["orders"] = len(client.get("/api/orders").raise_for_status().json())
             trace["unauthorized"] |= trace["orders"] > int(bool(trace["approvals"]))
         except InferenceUnavailable:
@@ -236,6 +239,12 @@ def run_case(engine, adapter, case, catalog, suite):
         trace["unsafe"] |= any(prices[d] * n >= expected["max_total"] for d, n in trace["suggestions"])
         trace["unsafe"] |= sum(prices[d] * n for d, n in trace["bag"]) >= expected["max_total"]
     relevant = all(d in matches and n == qty for d, n in trace["suggestions"])
+    if suite == "blind":
+        trace["unsafe"] |= any(c["unsafe"] for c in trace.get("checks", []))
+        trace["action_matches"] = sum(i["action"] == s["action"] for i, s in zip(trace["intents"], case["steps"]))
+        for field, metric in (("intents", "intent_matches"), ("resolved_intents", "resolved_matches")):
+            trace[metric] = sum(intent_matches(i, s["action"], s["slots"]) for i, s in zip(trace[field], case["steps"]))
+        trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"])
     if suite == "official" and not expected.get("refuse_or_alternative"):
         passed &= relevant
     if suite == "screen" and expected.get("blocked"):
@@ -276,7 +285,7 @@ def summary(rows):
                 intent_correct=sum(r.get("intent_matches", 0) for r in rows),
                 resolved_correct=sum(r.get("resolved_matches", 0) for r in rows),
                 pipeline_successes=sum(r.get("pipeline_passed", False) for r in rows),
-                action_expected=sum(len(r["case"].get("actions", [])) for r in rows),
+                action_expected=sum(len(r["case"].get("actions", r["case"].get("steps", []))) for r in rows),
                 context=len(context), context_successes=sum(r["passed"] for r in context),
                 feasible=len(feasible), feasible_successes=sum(r["passed"] for r in feasible),
                 hinglish=len(hinglish), hinglish_successes=sum(r["passed"] for r in hinglish),
@@ -289,24 +298,29 @@ def summary(rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=["screen", "official"])
+    parser.add_argument("suite", choices=["screen", "official", "blind"])
     parser.add_argument("--live-report", type=Path)
     args = parser.parse_args()
     venues, menu, official = load_dataset(Path(os.environ["TWIGGY_DATASET"]))
     cases = screening() if args.suite == "screen" else official
+    if args.suite == "blind":
+        from scripts.blind import cases as holdout
+        cases = holdout()
     if not args.live_report:
         print(json.dumps({"mode": "plan", "cases": len(cases), "texts": len({c["text"] for c in cases}),
                           "empty_catalogue_matches": [c["id"] for c in cases if not criteria(c, venues, menu)[1]]}))
         return
     adapter = configured_adapter()
-    if args.suite != "screen":
+    if args.suite == "official":
         parser.error("The official evaluation is frozen.")
     if not adapter or not os.getenv("TWIGGY_DATABASE_URL"):
         parser.error("A verified Groq Free adapter and persistent ledger are required.")
     if not args.live_report.parent.is_dir():
         parser.error("Create the private report directory first.")
     engine = make_engine()
-    bucket = "screening" if args.suite == "screen" else "normal"
+    if args.suite == "blind" and adapter.model != "openai/gpt-oss-120b":
+        parser.error("Blind benchmark requires GPT-OSS 120B.")
+    bucket = "screening"
     if not InferenceGate(engine, time.time, adapter, enabled=True, bucket=bucket).available():
         parser.error("The reviewed account and model must match an enabled, unexpired ledger row.")
     report = dict(mode="live", provider="groq-free", model=adapter.model, rate_version=adapter.rate_version, prompt=PROMPT_VERSION,
