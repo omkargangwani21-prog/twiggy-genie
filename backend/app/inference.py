@@ -73,6 +73,7 @@ class InferenceGate:
     def __init__(self, engine, now, adapter=None, *, enabled=False, bucket="normal"):
         self.engine, self.now, self.adapter, self.enabled = engine, now, adapter, enabled
         self.bucket = bucket
+        self.purpose = None
         self.intent_observer = None
 
     def available(self):
@@ -127,6 +128,15 @@ class InferenceGate:
             totals = dict(connection.execute(select(ledger.c.bucket, func.sum(spend)).where(
                 ledger.c.account_id == account["id"],
             ).group_by(ledger.c.bucket)).all())
+            purpose = self.purpose
+            if adapter.mode == "live" and adapter.account_id in {"nebius-dev", "nebius-production"}:
+                production = adapter.account_id == "nebius-production"
+                purpose = purpose or ("production" if production else "development")
+                by_purpose = dict(connection.execute(select(ledger.c.purpose, func.sum(spend)).where(
+                    ledger.c.account_id == account["id"],
+                ).group_by(ledger.c.purpose)).all())
+                if not adapter.config.review.permits(now, production, purpose, by_purpose, maximum):
+                    raise InferenceUnavailable("Spending allocation or dashboard review requires attention.")
             recent_attempts = connection.scalar(select(func.count()).select_from(ledger).where(
                 ledger.c.account_id == account["id"], ledger.c.user_id == owner, ledger.c.created_at > now - 60,
             ))
@@ -136,7 +146,7 @@ class InferenceGate:
                 raise InferenceUnavailable("The inference budget or request limit was reached.")
             connection.execute(ledger.insert().values(
                 attempt_id=attempt, account_id=account["id"], user_id=owner, rate_version=account["rate_version"],
-                bucket=bucket, created_at=now, input_cap=bound, output_cap=MAX_OUTPUT_TOKENS, input_rate=rate_in,
+                bucket=bucket, purpose=purpose, created_at=now, input_cap=bound, output_cap=MAX_OUTPUT_TOKENS, input_rate=rate_in,
                 output_rate=rate_out, extra_micro=extra, held_micro=maximum,
             ))
 

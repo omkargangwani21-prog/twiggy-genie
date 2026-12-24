@@ -22,9 +22,12 @@ def provider(engine, clock):
         input_micro_per_million=1000000, output_micro_per_million=2000000,
         credit_expires=clock()+7200, pricing_expires=clock()+7200, no_overage=True,
         completion_includes_reasoning=True, shared_endpoint=True, user_confirmed=True,
+        review=dict(checked_at=clock(), balance=900000, other_settled=0, account_verified=True,
+                    charges_blocked=True, limits=dict(opening=900000, buffer=100000, ceiling=800000,
+                    production=400000, development=100000, comparison=100000, regression=100000, official=100000)),
     )
     rate_account(engine, clock, id=config.account_id, mode="live", model=config.model,
-                 rate_version=config.rate_version, extra_micro=0)
+                 rate_version=config.rate_version, extra_micro=0, lifetime_limit_micro=400000)
     requests, replies = [], []
 
     def respond(request):
@@ -137,3 +140,61 @@ def test_scoped_keys_and_official_lock(provider, monkeypatch):
         evaluation_bucket(select_provider(), "official")
     with pytest.raises(ValueError):
         evaluation_bucket(None, "official")
+
+
+def test_allocation_race_restart_and_shutdown(provider, engine, clock):
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.app.inference import InferenceGate, InferenceUnavailable, Usage
+    from backend.app.db import users, transaction
+    client, _, _, _, config = provider
+    owner = rows(engine, users)[0]["id"]
+    adapter = client.app.state.agent.inference.adapter
+    gate = InferenceGate(engine, clock, adapter, enabled=True)
+    gate.purpose = "comparison"
+    # Each hold is 9216 micro-USD. Ten fit, eleven do not.
+    def reserve(n):
+        try:
+            gate.reserve(owner, str(n), 8192)
+            return True
+        except InferenceUnavailable:
+            return False
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(reserve, range(11))) == 10
+    assert all(r["purpose"] == "comparison" for r in rows(engine, inference_reservations))
+    gate = InferenceGate(engine, clock, adapter, enabled=True)
+    gate.purpose = "comparison"
+    assert not reserve(11)
+    first = rows(engine, inference_reservations)[0]["attempt_id"]
+    assert gate.settle(first, Usage(100, 20)) == 140
+    assert reserve(12)
+    gate.purpose = "official"
+    assert reserve(13)
+    assert not reserve(14)  # per-user limit across purposes
+    gate.suspend()
+    assert not gate.available()
+    clock.seconds += 61
+    assert not reserve(15)
+
+
+def test_reconciliation_and_partition(provider, clock):
+    review = provider[-1].review
+    for purpose in ("comparison", "development", "official", "regression", "production"):
+        production = purpose == "production"
+        limit = getattr(review.limits, purpose)
+        assert review.permits(clock(), production, purpose, {}, limit)
+        assert not review.permits(clock(), production, purpose, {}, limit + 1)
+        assert not review.permits(clock(), not production, purpose, {}, 1)
+    for field, value in [("balance", 899999), ("checked_at", clock()-3600),
+                         ("charges_blocked", False), ("account_verified", False)]:
+        changed = review.model_copy(update={field: value})
+        assert not changed.permits(clock(), False, "development", {}, 1)
+    assert not review.permits(clock(), False, "development", {None: 1}, 1)
+
+
+def test_operator_reconciliation_never_reenables(provider, engine):
+    from scripts.ledger import inspect_account
+    limits = provider[-1].review.limits
+    assert inspect_account(engine, False, review=(limits, limits.opening, 0))["enabled"]
+    assert not inspect_account(engine, False, review=(limits, limits.opening-1, 0))["reconciled"]
+    assert not inspect_account(engine, False, review=(limits, limits.opening, 0))["enabled"]
+    assert not inspect_account(engine, False, halt=True)["enabled"]

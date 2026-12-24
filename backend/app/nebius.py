@@ -7,6 +7,7 @@ from typing import Literal
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from backend.app.allowance import Review
 from backend.app.inference import InferenceReply, Usage
 
 
@@ -29,6 +30,7 @@ class VerifiedModel(BaseModel):
     completion_includes_reasoning: Literal[True]
     shared_endpoint: Literal[True]
     user_confirmed: Literal[True]
+    review: Review | None = None
 
 
 class NebiusAdapter:
@@ -48,8 +50,11 @@ class NebiusAdapter:
             and account["input_micro_per_million"] == config.input_micro_per_million
             and account["output_micro_per_million"] == config.output_micro_per_million
             and account["extra_micro"] == 0
-            and account["lifetime_limit_micro"] <= (18_000_000 if dev else 16_000_000)
-            and (bucket != "screening" or dev and account["screening_limit_micro"] <= 2_000_000)
+            and config.review is not None
+            and account["lifetime_limit_micro"] <= config.review.limits.partition(not dev)
+            and 0 <= now - config.review.checked_at < 3600
+            and config.review.account_verified and config.review.charges_blocked
+            and (bucket != "screening" or dev)
         )
 
     def input_token_upper_bound(self, payload):

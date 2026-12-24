@@ -88,6 +88,7 @@ inference_reservations = Table(
     Column("account_id", ForeignKey("inference_accounts.id"), nullable=False),
     Column("user_id", ForeignKey("users.id"), nullable=False),
     Column("rate_version", String(80), nullable=False),
+    Column("purpose", String(16)),
     Column("bucket", String(12), nullable=False),
     Column("created_at", BigInteger, nullable=False),
     Column("input_cap", Integer, nullable=False),
