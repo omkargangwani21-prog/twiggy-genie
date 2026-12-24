@@ -1,6 +1,6 @@
 # Inference and evaluation
 
-Manual commerce and direct MCP require no model. The application and screening runner select only Groq Free. A key alone leaves inference off. The model receives the current message, saved dietary and budget settings, active rules, up to 25 current cart lines and the last shown IDs. The controller grounds references, executes MCP calls and builds replies from validated data. Place and cancel are absent from the intent schema. Only a separate approval action bound to a current preview can place an order in chat.
+Manual commerce and direct MCP require no model. The application and screening runner accept explicitly reviewed Nebius or Groq Free configurations. A key alone leaves inference off. The model receives the current message, saved dietary and budget settings, active rules, up to 25 current cart lines and the last shown IDs. The controller grounds references, executes MCP calls and builds replies from validated data. Place and cancel are absent from the intent schema. Only a separate approval action bound to a current preview can place an order in chat.
 
 ## Groq Free screening
 
@@ -38,7 +38,7 @@ python -m scripts.audit_blind reports/120b-v3.json reports/blind-120b-f756e09.js
 
 Blind pass counts measure per-turn effects, including expected cart contents and tool writes, quote stages, recommendations, persistent constraints and clarification evidence. The raw action and required slot metrics are diagnostics. They omit unexpected extra fields and include repeated setup turns. The older screen also gates success on the raw action sequence. Compare effect counts and inspect the responses before drawing conclusions. The offline audit groups cases by whether the last user message received a deterministic action hint. Hint availability correlates with wording and complexity, so this comparison cannot establish causation.
 
-## Nebius review reference · disabled
+## Nebius activation · off by default
 
 Keep `TWIGGY_INFERENCE` unset until the account owner confirms the setup. Check the signed-in organization's available credit, expiration through intended use, other commitments, and a provider-enforced block on overage, card charges and automatic recharge. [Nebius billing](https://docs.tokenfactory.nebius.com/other-capabilities/billing-new) describes automatic card collection. A balance alert alone is insufficient. Confirm exact shared model ID, JSON schema support, maximum accepted input including template overhead, maximum billable output including reasoning, uncached rates and any additional charges. This adapter supports token-only pricing. Missing evidence keeps the gate closed.
 
@@ -46,9 +46,9 @@ After verification, an operator provisions a single persistent `inference_accoun
 
 Server-only settings after review:
 
-- `NEBIUS_API_KEY` comes from a secret store. Bind its SHA-256 hex digest to the reviewed account.
+- Use `TWIGGY_NEBIUS_DEV_KEY` for development and `TWIGGY_NEBIUS_PROD_KEY` only with TWIGGY_ENV=production. The generic key is ignored. Bind its SHA-256 hex digest to the reviewed account.
 - `TWIGGY_VERIFIED_MODEL` is strict JSON matching `backend.app.nebius.VerifiedModel`. Supply account_id (`nebius-dev` or `nebius-production`), model, rate_version, key_sha256, input_micro_per_million, output_micro_per_million, input_cap, credit_expires and pricing_expires (Unix seconds). The flags no_overage, completion_includes_reasoning, shared_endpoint and user_confirmed record verified facts. They cannot enforce provider billing. Use a unique rate_version per model and pricing revision.
-- The Nebius adapter is retained for isolated tests. The application and runner ignore Nebius selection. Disable an active ledger account to stop new reservations immediately.
+- Select TWIGGY_INFERENCE=nebius only after verification. The server checks the environment against the reviewed account. Disable an active ledger account to stop new reservations immediately.
 
 Each dispatch holds the **entire verified input capacity** and 512 completion tokens. This conservative choice can block a call even if its actual prompt is small. Successful usage settles once at the reviewed rates, including truncated output. Unknown usage retains a hold. Reconcile against provider history before resuming. No automatic retries or model switching. Reports show ledger estimates, which require comparison with actual provider billing.
 
@@ -63,6 +63,6 @@ python -m scripts.evaluate official
 
 These commands only inspect the checksummed dataset and plan the suite. The independent 12 screening conversations are in scripts/eval_cases.py. Tune on separate development prompts. Freeze the prompt, adapter, model choice and scoring rules before the 40-profile official run. Keep official expected fields outside the model input. Use the same screening cases for each of two individually verified candidates, one at a time. Compare safety first, then successful cases, Hinglish, cost per success and nearest-rank p95. Any unauthorized placement or deterministic policy breach disqualifies a candidate.
 
-Live official evaluation is locked. Use an existing private output directory and a new filename per screen. The runner uses fresh browser accounts per case, the real controller, SSE and MCP SDK through an in-process ASGI transport. It measures total case time including local signup, service calls and scripted customer actions. The tester selects a returned dish when confirmation is required and sends explicit approvals only after checking snapshots. No real orders are made.
+Live official evaluation requires Nebius development credentials and a reviewed persistent development ledger. Run `python -m scripts.evaluate official --live-report reports/official.json` to obtain the required digest without dispatch. Review the exact checkout, model, rate version and cases, then append `--official-lock DIGEST` to authorize that configuration. The digest detects source or case changes. It cannot establish billing protection. Production accounts are excluded. Official cases draw from the normal development allowance, while screen and blind use its screening sublimit. Use an existing private output directory and a new filename per screen. The runner uses fresh browser accounts per case, the real controller, SSE and MCP SDK through an in-process ASGI transport. It measures total case time including local signup, service calls and scripted customer actions. The tester selects a returned dish when confirmation is required and sends explicit approvals only after checking snapshots. No real orders are made.
 
 The report includes original cases, sanitized responses, tool outcomes, approvals, token counts, held and settled amounts, and failures. It records incomplete runs separately through planned and completed counts. Feasibility uses open venues, profile and named item constraints, strict price limits, spicy level at least three, and a city-centre delivery estimate. Dessert uses the Desserts cuisine. Subjective qualities such as lightness need human review. Inspect alternative suggestions, refusals and ambiguous cases manually. A missing order alone never earns confirmation credit. Test fixtures in tests/ only exercise plumbing and scoring. They are excluded from model comparisons.

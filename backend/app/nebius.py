@@ -105,6 +105,12 @@ def configured_adapter():
         return None
     try:
         config = VerifiedModel.model_validate_json(os.environ["TWIGGY_VERIFIED_MODEL"])
-        return NebiusAdapter(config, SecretStr(os.environ["NEBIUS_API_KEY"]))
+        production = os.getenv("TWIGGY_ENV") == "production"
+        if config.account_id != ("nebius-production" if production else "nebius-dev"):
+            return None
+        key_name = "TWIGGY_NEBIUS_PROD_KEY" if production else "TWIGGY_NEBIUS_DEV_KEY"
+        if min(config.input_micro_per_million, config.output_micro_per_million) <= 0:
+            return None
+        return NebiusAdapter(config, SecretStr(os.environ[key_name]))
     except (KeyError, ValueError):
         return None

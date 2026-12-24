@@ -23,7 +23,8 @@ from backend.app.deployment import validate_production
 from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit, issue_eval_token
 from backend.app.inference import InferenceGate
 from backend.app.mcp_api import make_mcp_service
-from backend.app.groq import GroqAdapter, configured_adapter
+from backend.app.groq import GroqAdapter, configured_adapter as groq_adapter
+from backend.app.nebius import configured_adapter as nebius_adapter
 from backend.app.web_routes import router as web_router
 from backend.app.web_tables import web_sessions
 
@@ -137,6 +138,11 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
 
     app.mount("/", mcp_transport, name="mcp")
     return app
+
+
+def configured_adapter():
+    # Both factories require an exact, mutually exclusive provider selection.
+    return nebius_adapter() or groq_adapter()
 
 
 adapter = configured_adapter()

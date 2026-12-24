@@ -46,7 +46,7 @@ CITIES = {city.casefold(): city for city in get_args(City)}
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
                 "ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5}
 QUANTITY_PATTERN = r"\b(\d+|one|two|three|four|five|ek|do|teen|chaar|paanch)\b"
-LIMIT = re.compile(r"\b(under|below|less than|up to|at most|within)\s*(?:₹|rs\.?\s*)?\s*(\d{1,6}(?:\.\d{1,2})?)(?![\d.])")
+LIMIT = re.compile(r"\b(under|below|less than|up to|at most|within|budget is)\s*(?:₹|rs\.?\s*)?\s*(\d{1,6}(?:\.\d{1,2})?)(?!\d|\.\d)")
 EXCLUSION = re.compile(r"\b(?:no|without|avoid|exclude|allergic\s+to|(?:cannot|can['’]t)\s+(?:have|eat))\s+([a-z][a-z _-]{0,80})")
 
 
@@ -71,6 +71,11 @@ def city_from_text(text):
     return next((city for term, city in CITIES.items() if contains_phrase(text, term)), None)
 
 
+def monetary_limit(text):
+    return next((m for m in LIMIT.finditer(text)
+                 if not re.match(r"\s*(?:min(?:ute)?s?|hours?)\b", text[m.end():])), None)
+
+
 def safety_rules(text):
     clean = text.casefold()
     known_tags = set(get_args(Allergen))
@@ -89,7 +94,17 @@ def safety_rules(text):
                 excluded.add(term)
     if re.search(r"\ballerg(?:y|ies|ic)\b", clean) and not tags:
         unresolved = True
-    cap = LIMIT.search(clean)
+    cap = monetary_limit(clean)
+    deadlines = []
+    for match in LIMIT.finditer(clean):
+        unit = re.match(r"\s*(min(?:ute)?s?|hours?)\b", clean[match.end():])
+        if unit:
+            minutes = Decimal(match[2]) * (60 if unit[1].startswith("hour") else 1)
+            strict = match[1] in {"under", "below", "less than"}
+            deadlines.append(int(minutes) - int(strict and minutes == int(minutes)))
+    deadline = min(deadlines, default=None)
+    if deadline is not None and deadline < 1:
+        unresolved = True
     budget = None
     if cap:
         value = Decimal(cap.group(2))
@@ -107,6 +122,7 @@ def safety_rules(text):
     no_heat = bool(re.search(r"\b(?:no spice|no heat|not spicy|zero spice)\b", clean))
     per_item = bool(re.search(r"\b(?:each|per dish|per item|per person)\b", clean))
     return Rules(allergens=sorted(tags), excluded_dishes=sorted(excluded)[:20], unresolved=unresolved,
+                 max_eta_minutes=deadline if deadline and 1 <= deadline <= 300 else None,
                  requested_city=city_from_text(text), budget_paise=None if per_item else budget,
                  unit_max_paise=budget if per_item else None, diet=diet, max_spice=0 if no_heat else None)
 

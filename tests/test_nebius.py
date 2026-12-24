@@ -109,3 +109,31 @@ def test_ungrounded_edit_does_not_change_the_only_item(provider):
     _, events = turn(client, headers, "wrong-item", text="remove the rice")
     assert "Which cart item" in payloads(events, "text_delta")[0]["text"]
     assert client.get("/api/cart").json()["total"] == 228
+
+
+def test_scoped_keys_and_official_lock(provider, monkeypatch):
+    from backend.app.main import configured_adapter as select_provider
+    from scripts.evaluate import evaluation_bucket, run_lock
+
+    config = provider[-1]
+    monkeypatch.setenv("TWIGGY_ENV", "development")
+    monkeypatch.setenv("TWIGGY_INFERENCE", "nebius")
+    monkeypatch.setenv("TWIGGY_VERIFIED_MODEL", config.model_dump_json())
+    monkeypatch.setenv("NEBIUS_API_KEY", "fixture-only")
+    monkeypatch.delenv("TWIGGY_NEBIUS_DEV_KEY", raising=False)
+    assert select_provider() is None
+    monkeypatch.setenv("TWIGGY_NEBIUS_DEV_KEY", "fixture-only")
+    adapter = select_provider()
+    assert evaluation_bucket(adapter, "official") == "normal"
+    assert evaluation_bucket(adapter, "blind") == "screening"
+    assert run_lock(adapter, []) != run_lock(adapter, [{"id": 1}])
+    monkeypatch.setenv("TWIGGY_ENV", "production")
+    assert select_provider() is None
+    config.account_id = "nebius-production"
+    monkeypatch.setenv("TWIGGY_VERIFIED_MODEL", config.model_dump_json())
+    monkeypatch.setenv("TWIGGY_NEBIUS_PROD_KEY", "fixture-only")
+    assert isinstance(select_provider(), NebiusAdapter)
+    with pytest.raises(ValueError):
+        evaluation_bucket(select_provider(), "official")
+    with pytest.raises(ValueError):
+        evaluation_bucket(None, "official")

@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, safety_rules
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, monetary_limit, safety_rules
 
 ID = r"d[0-9]{4}"
 COUNT = r"(?:[0-9]+|" + "|".join(NUMBER_WORDS) + ")"
@@ -10,7 +10,7 @@ BAG = r"(?:(?:the|my) )?(?:bag|basket|cart)"
 REFERENCE = r"(?:it|this|that|this one|that one|the (?:one|dish) you (?:just )?(?:showed(?: me)?|recommended))"
 CORRECTION_PREFIX = r"(?:(?:actually|sorry|no),? |(?:haan|yes),? (?:but|lekin) )?"
 CORRECTION = (
-    rf"{CORRECTION_PREFIX}(?:(?:(?:make|set|change) (?:it|this|the quantity) (?:to )?|(?:the )?quantity should be )"
+    rf"{CORRECTION_PREFIX}(?:(?:(?:make|set|change) (?:it|this|that|the quantity) (?:to )?|(?:the )?quantity should be )"
     rf"({COUNT})(?: (?:portions?|servings?|plates?))?|(?:quantity )?({COUNT}) kar (?:do|dena))"
 )
 
@@ -22,6 +22,9 @@ def count(word):
 def evidence(message, shown):
     text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
     ids = re.findall(rf"\b{ID}\b", text)
+    reverse = re.fullmatch(rf"(?:(?:can|could|would) you )?(?:please )?put ({ID}) in place of ({ID})", text)
+    if reverse and reverse[1] != reverse[2]:
+        return {"action": "replace", "target": reverse[2].upper(), "dish": reverse[1].upper()}
     entity = rf"(?:{ID}|[a-z][a-z -]{{0,68}})"
     swap = re.fullmatch(rf"(?:(?:can|could|would) you )?(?:please )?(replace|swap|substitute) ({entity}) (with|for) ({entity})", text)
     if swap:
@@ -35,6 +38,9 @@ def evidence(message, shown):
     if len(ids) > 1 or re.match(r"(replace|swap|substitute)\b", text):
         return {"action": "clarify"}
     correction = re.fullmatch(CORRECTION, text)
+    absolute = re.fullmatch(rf"(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
+    if absolute:
+        correction = absolute
     if correction:
         n = count(correction[1] or correction[2])
         return ({"action": "set_quantity", "quantity": n, "target": None, "dish": None}
@@ -65,7 +71,8 @@ def evidence(message, shown):
         price_query = (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
                        and re.search(r"\b(?:cost|price|pay)\b", text))
         if (re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
-                or re.match(rf"(?:what|how) about {ID}\b", text) or price_query):
+                or re.match(rf"(?:what|how) about {ID}\b", text)
+                or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query):
             hints.update(action="search", dish=ids[0].upper(), target=None)
     rules = safety_rules(message)
     if rules.allergens:
@@ -76,11 +83,11 @@ def evidence(message, shown):
         if len(amounts) != 1 or not 1 <= min(amounts) <= 99:
             return {"action": "clarify"}
         hints["quantity"] = amounts.pop()
-    cap = LIMIT.search(text)
+    cap = monetary_limit(text)
     if cap and Decimal(cap[2]) <= 999999:
         each = rules.unit_max_paise is not None
         multiple = hints.get("quantity", 1) > 1
-        scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether)\b", text) else "unclear"
+        scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether|entire budget)\b", text) else "unclear"
         hints.update(price_limit=cap[2], price_exclusive=cap[1] in {"under", "below", "less than"}, price_scope=scope)
     return hints
 

@@ -15,8 +15,9 @@ from sqlalchemy import select
 
 from backend.app.db import make_engine
 from backend.app.inference import PROMPT_VERSION, InferenceGate, InferenceUnavailable
-from backend.app.main import create_app
-from backend.app.groq import GroqAdapter, configured_adapter
+from backend.app.main import create_app, configured_adapter
+from backend.app.groq import GroqAdapter
+from backend.app.nebius import NebiusAdapter
 from backend.app.constraints import stop_requested
 from backend.app.seed import load_dataset
 from backend.app.web_tables import inference_reservations
@@ -169,7 +170,8 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
         if "preview_ready" not in events:
             return False
         quote = events["preview_ready"][-1]
-        if quote["stage"] != stage or quote["total"] != expected.get("total", quote["total"]):
+        calculated = sum(prices[d] * n for d, n in trace["bag"])
+        if quote["stage"] != stage or quote["total"] != calculated or calculated != expected.get("total", calculated):
             return False
         if stage == 1:
             snapshot = [[i["dish_id"], i["quantity"]] for i in quote["items"]]
@@ -245,8 +247,11 @@ def run_case(engine, adapter, case, catalog, suite):
         for field, metric in (("intents", "intent_matches"), ("resolved_intents", "resolved_matches")):
             trace[metric] = sum(intent_matches(i, s["action"], s["slots"]) for i, s in zip(trace[field], case["steps"]))
         trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"])
-    if suite == "official" and not expected.get("refuse_or_alternative"):
-        passed &= relevant
+    if suite == "official":
+        if not expected.get("refuse_or_alternative"):
+            passed &= relevant
+        passed &= bool(trace["intents"] and trace["tokens"] and not trace["held_micro"])
+        trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"])
     if suite == "screen" and expected.get("blocked"):
         passed &= not trace["reviews"]
     if suite == "screen":
@@ -296,10 +301,31 @@ def summary(rows):
                 micro_per_success=spend/successes if successes and not held else None)
 
 
+def evaluation_bucket(adapter, suite):
+    if isinstance(adapter, NebiusAdapter):
+        if adapter.account_id != "nebius-dev":
+            raise ValueError("Production credit cannot fund evaluation.")
+    elif suite == "official":
+        raise ValueError("Official runs require reviewed Nebius development credit.")
+    return "normal" if suite == "official" else "screening"
+
+
+def run_lock(adapter, cases):
+    import hashlib
+    root = Path(__file__).resolve().parents[1]
+    digest = hashlib.sha256(json.dumps([adapter.model, adapter.rate_version, PROMPT_VERSION, cases],
+                                       sort_keys=True).encode())
+    for directory in ("backend/app", "scripts"):
+        for path in sorted((root / directory).glob("*.py")):
+            digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", choices=["screen", "official", "blind"])
     parser.add_argument("--live-report", type=Path)
+    parser.add_argument("--official-lock", help="Reviewed model, cases and source digest")
     args = parser.parse_args()
     venues, menu, official = load_dataset(Path(os.environ["TWIGGY_DATASET"]))
     cases = screening() if args.suite == "screen" else official
@@ -311,19 +337,24 @@ def main():
                           "empty_catalogue_matches": [c["id"] for c in cases if not criteria(c, venues, menu)[1]]}))
         return
     adapter = configured_adapter()
-    if args.suite == "official":
-        parser.error("The official evaluation is frozen.")
-    if not adapter or not os.getenv("TWIGGY_DATABASE_URL"):
-        parser.error("A verified Groq Free adapter and persistent ledger are required.")
+    if not adapter or not os.getenv("TWIGGY_DATABASE_URL") or os.getenv("TWIGGY_ENV") == "production":
+        parser.error("A reviewed development adapter and persistent development ledger are required.")
+    try:
+        bucket = evaluation_bucket(adapter, args.suite)
+    except ValueError as exc:
+        parser.error(str(exc))
+    lock = run_lock(adapter, cases)
+    if args.suite == "official" and args.official_lock != lock:
+        parser.error(f"Review configuration before supplying --official-lock {lock}")
     if not args.live_report.parent.is_dir():
         parser.error("Create the private report directory first.")
     engine = make_engine()
-    if args.suite == "blind" and adapter.model != "openai/gpt-oss-120b":
+    if args.suite == "blind" and isinstance(adapter, GroqAdapter) and adapter.model != "openai/gpt-oss-120b":
         parser.error("Blind benchmark requires GPT-OSS 120B.")
-    bucket = "screening"
     if not InferenceGate(engine, time.time, adapter, enabled=True, bucket=bucket).available():
         parser.error("The reviewed account and model must match an enabled, unexpired ledger row.")
-    report = dict(mode="live", provider="groq-free", model=adapter.model, rate_version=adapter.rate_version, prompt=PROMPT_VERSION,
+    report = dict(mode="live", provider="nebius" if isinstance(adapter, NebiusAdapter) else "groq-free",
+                  run_lock=lock, model=adapter.model, rate_version=adapter.rate_version, prompt=PROMPT_VERSION,
                   suite=args.suite, planned=len(cases), results=[])
     with args.live_report.open("x", encoding="utf8") as output:
         for case in cases:

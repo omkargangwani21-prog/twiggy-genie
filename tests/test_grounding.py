@@ -158,3 +158,21 @@ def test_recovery_cannot_hide_raw_model_failure(engine, clock, dataset):
     assert row["intent_matches"] == 0 and row["resolved_matches"] == 1
     assert not row["bag"] and not row["reviews"] and not row["orders"]
     assert all(tool["tool"] == "find_dishes" for tool in row["tools"])
+
+
+def test_time_and_money_are_different_units():
+    assert safety_rules("within 25 minutes").budget_paise is None
+    assert safety_rules("within 25 minutes").max_eta_minutes == 25
+    assert safety_rules("under 1 hour and below 420").max_eta_minutes == 59
+    assert safety_rules("within 25 minutes, below 410.").budget_paise == 40999
+    result = parse("Can you check D3921 for three? My entire budget is 725.", "preview")
+    assert (result.action, result.quantity, result.price_limit, result.price_scope) == ("search", 3, 725, "total")
+
+
+def test_explicit_edits_and_ambiguity():
+    assert parse("Sirf teen hi rakho", "preview").quantity == 3
+    assert parse("Bas chaar chahiye, chaar hi rakhna").quantity == 4
+    assert parse("Sorry, make that five servings").quantity == 5
+    swap = parse("Would you put D4242 in place of D3636?", "add")
+    assert (swap.action, swap.target, swap.dish) == ("replace", "D3636", "D4242")
+    assert parse("Put D4242 in place of D3636 if cheaper", "replace").action == "clarify"

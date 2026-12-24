@@ -874,7 +874,7 @@ function Kitchen({
           {panel === "Track order" && (
             <>
               <Tracker id={order} />
-              <button onClick={() => run(list)}>All orders</button>
+              <button disabled={busy} onClick={() => run(list)}>All orders</button>
             </>
           )}
           {quote && (
