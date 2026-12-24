@@ -198,3 +198,28 @@ def test_operator_reconciliation_never_reenables(provider, engine):
     assert not inspect_account(engine, False, review=(limits, limits.opening-1, 0))["reconciled"]
     assert not inspect_account(engine, False, review=(limits, limits.opening, 0))["enabled"]
     assert not inspect_account(engine, False, halt=True)["enabled"]
+
+def test_paid_development_is_opt_in_and_bounded(provider, engine, clock):
+    from backend.app.db import transaction, users
+    from backend.app.inference import InferenceGate, InferenceUnavailable
+    _, _, _, _, base = provider
+    review = base.review.model_copy(update={"charges_blocked": False, "balance": 0})
+    paid = base.model_copy(update={"no_overage": False, "credit_expires": None, "paid_development": True, "review": review})
+    with transaction(engine, write=True) as connection:
+        connection.execute(inference_accounts.update().values(no_overage=False))
+    account = rows(engine, inference_accounts)[0]
+    adapter = NebiusAdapter(paid, SecretStr("fixture-only"))
+    assert adapter.verified(account, clock(), "normal")
+    disabled = paid.model_copy(update={"paid_development": False})
+    production = paid.model_copy(update={"account_id": "nebius-production"})
+    for config in (disabled, production, paid.model_copy(update={"no_overage": True})):
+        assert not NebiusAdapter(config, SecretStr("fixture-only")).verified(account, clock(), "normal")
+    assert not review.permits(clock(), True, "production", {}, 1, allow_charges=True)
+    gate = InferenceGate(engine, clock, adapter, enabled=True)
+    gate.purpose = "comparison"
+    owner = rows(engine, users)[0]["id"]
+    assert gate.available()
+    for i in range(10):
+        gate.reserve(owner, f"paid-{i}", 8192)
+    with pytest.raises(InferenceUnavailable):
+        gate.reserve(owner, "over-cap", 8192)

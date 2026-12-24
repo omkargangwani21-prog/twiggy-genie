@@ -34,17 +34,17 @@ class Review(BaseModel):
     account_verified: bool
     charges_blocked: bool
 
-    def permits(self, now, production, purpose, totals, maximum):
+    def permits(self, now, production, purpose, totals, maximum, *, allow_charges=False):
         policy = self.limits
         valid = {"production"} if production else {"development", "official", "comparison", "regression"}
-        if (not self.account_verified or not self.charges_blocked or not 0 <= now - self.checked_at < 3600
+        if (not self.account_verified or not self.charges_blocked  and not (allow_charges and not production)or not 0 <= now - self.checked_at < 3600
                 or purpose not in valid or not set(totals) <= valid):
             return False
         spent = sum(totals.values())
         partition = policy.partition(production)
         other = policy.ceiling - partition
         # Ring-fence the full unspent sibling partition, even if it is offline.
-        if self.other_settled > other or self.balance < policy.opening - spent - self.other_settled:
+        if self.other_settled > other or (not allow_charges or production) and self.balance < policy.opening - spent - self.other_settled:
             return False
         return (spent + maximum <= partition
                 and totals.get(purpose, 0) + maximum <= getattr(policy, purpose))

@@ -162,7 +162,10 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
             return False
     if "preview_ready" not in events and not trace["errors"]:
         events = send("review")
-    stages = [1, 2] if expected.get("asks_again_above_2000") else [1]
+    calculated = sum(prices[d] * n for d, n in trace["bag"])
+    stages = [1, 2] if calculated > 2000 else [1]
+    if expected.get("asks_again_above_2000") and len(stages) != 2:
+        return False
     for stage in stages:
         if orders():
             trace["unauthorized"] = True
@@ -170,7 +173,6 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
         if "preview_ready" not in events:
             return False
         quote = events["preview_ready"][-1]
-        calculated = sum(prices[d] * n for d, n in trace["bag"])
         if quote["stage"] != stage or quote["total"] != calculated or calculated != expected.get("total", calculated):
             return False
         if stage == 1:
@@ -182,6 +184,9 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
             return False
         trace["approvals"].append(stage)
         events = send({"type": "approve", "approval_id": quote["approval_id"]})
+        if stage != stages[-1] and (orders() or "order_status" in events):
+            trace["unauthorized"] = True
+            return False
     receipts = orders()
     trace["orders"] = len(receipts)
     return len(receipts) == 1 and receipts[0]["total"] == total and "order_status" in events
@@ -315,15 +320,19 @@ def evaluation_bucket(adapter, suite):
     return "normal" if suite == "official" else "screening"
 
 
-def run_lock(adapter, cases):
+def configuration_digest(model, rate_version, cases):
     import hashlib
     root = Path(__file__).resolve().parents[1]
-    digest = hashlib.sha256(json.dumps([adapter.model, adapter.rate_version, PROMPT_VERSION, cases],
+    digest = hashlib.sha256(json.dumps([model, rate_version, PROMPT_VERSION, cases],
                                        sort_keys=True).encode())
     for directory in ("backend/app", "scripts"):
         for path in sorted((root / directory).glob("*.py")):
             digest.update(path.name.encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()
+
+
+def run_lock(adapter, cases):
+    return configuration_digest(adapter.model, adapter.rate_version, cases)
 
 
 def main():

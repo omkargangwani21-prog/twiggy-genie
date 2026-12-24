@@ -24,9 +24,10 @@ class VerifiedModel(BaseModel):
     output_micro_per_million: int = Field(ge=0)
     # Reserve the entire verified provider input capacity, including chat templating.
     input_cap: int = Field(ge=1, le=1_048_576)
-    credit_expires: int
+    credit_expires: int | None
     pricing_expires: int
-    no_overage: Literal[True]
+    no_overage: bool
+    paid_development: bool = False
     completion_includes_reasoning: Literal[True]
     shared_endpoint: Literal[True]
     user_confirmed: Literal[True]
@@ -41,19 +42,23 @@ class NebiusAdapter:
             raise ValueError("Credential does not match the reviewed configuration.")
         self.config, self._key, self._transport = config, key, transport
         self.account_id, self.model, self.rate_version = config.account_id, config.model, config.rate_version
+        self.allows_paid_development = (config.account_id == "nebius-dev" and config.paid_development and not config.no_overage)
 
     def verified(self, account, now, bucket):
         config = self.config
         dev = self.account_id == "nebius-dev"
+        paid = self.allows_paid_development and not account["no_overage"] and config.paid_development and not config.no_overage
+        credit = not config.paid_development and config.no_overage and account["no_overage"] and config.credit_expires is not None and config.credit_expires > now + 60
         return (
-            min(config.credit_expires, config.pricing_expires, account["verified_until"]) > now + 60
+            min(config.pricing_expires, account["verified_until"]) > now + 60
             and account["input_micro_per_million"] == config.input_micro_per_million
             and account["output_micro_per_million"] == config.output_micro_per_million
             and account["extra_micro"] == 0
             and config.review is not None
             and account["lifetime_limit_micro"] <= config.review.limits.partition(not dev)
             and 0 <= now - config.review.checked_at < 3600
-            and config.review.account_verified and config.review.charges_blocked
+            and config.review.account_verified
+            and ((paid and not config.review.charges_blocked) or (credit and config.review.charges_blocked))
             and (bucket != "screening" or dev)
         )
 
