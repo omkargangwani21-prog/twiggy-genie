@@ -49,12 +49,16 @@ def evidence(message, shown):
         return {"action": "preview"}
     if re.fullmatch(rf"(?:show(?: me)?|view|open) {BAG}", text):
         return {"action": "view_cart"}
-    ordinal = re.fullmatch(rf"(?:add|put) (?:the )?(first|second|third|fourth|fifth)(?: one| option| dish)?(?: (?:to|in|into) {BAG})?", text)
+    ordinal = re.fullmatch(
+        rf"(?:add|put) (?:({COUNT}) of )?(?:the )?(first|second|third|fourth|fifth)"
+        rf"(?: one| option| dish)?(?: (?:to|in|into) {BAG})?", text,
+    )
     if ordinal:
-        index = ("first", "second", "third", "fourth", "fifth").index(ordinal[1])
-        if index >= len(shown):
+        quantity = count(ordinal[1] or "1")
+        index = ("first", "second", "third", "fourth", "fifth").index(ordinal[2])
+        if index >= len(shown) or not 1 <= quantity <= 99:
             return {"action": "clarify"}
-        return {"action": "add", "dish": shown[index], "quantity": 1, "target": None}
+        return {"action": "add", "dish": shown[index], "quantity": quantity, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
         return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"

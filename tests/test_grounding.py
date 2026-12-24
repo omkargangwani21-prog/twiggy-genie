@@ -286,6 +286,22 @@ def test_misplaced_name_can_only_authorize_discovery():
     assert not parse("Add red curry unless expensive", "add", target="red curry").dish
 
 
+def approve_selected_dish(client, adapter, headers, dish):
+    adapter.fixtures["Review my basket"] = {"action": "preview"}
+    _, events = turn(client, headers, "review-selection", text="Review my basket")
+    quote = payloads(events, "preview_ready")[0]
+    assert quote["total"] == dish["price"] * dish["quantity"]
+    assert client.get("/api/orders").json() == []
+    action = {"type": "approve", "approval_id": quote["approval_id"]}
+    receipt, placed = turn(client, headers, "accept-selection", action=action)
+    assert payloads(placed, "order_status")[0]["total"] == quote["total"]
+    assert turn(client, headers, "accept-selection", action=action) == (receipt, placed)
+    history = client.get("/api/orders").json()
+    assert len(history) == 1
+    assert [item["dish_id"] for item in history[0]["items"]] == [dish["dish_id"]]
+    assert client.get("/api/cart").json()["items"] == []
+
+
 def test_restaurant_search_and_ordinal_are_scoped(web):
     client, adapter = web
     headers = signup(client)
@@ -299,6 +315,7 @@ def test_restaurant_search_and_ordinal_are_scoped(web):
     adapter.fixtures[select] = {"action": "add", "dish": "D1003"}
     turn(client, headers, "venue-select", text=select)
     assert [i["dish_id"] for i in client.get("/api/cart").json()["items"]] == [options[1]["dish_id"]]
+    approve_selected_dish(client, adapter, headers, options[1])
 
 
 @pytest.mark.parametrize("message,fragment", [
@@ -320,6 +337,8 @@ def test_unavailable_restaurant_never_falls_through(web, message, fragment):
 
 
 def test_ordinal_outside_previous_results_cannot_add():
+    for phrase in ("add 0 of the first", "add 100 of the first", "add two of the second"):
+        assert evidence(phrase, ["D0021"])["action"] == "clarify"
     assert evidence("add the fourth one", ["D0021"])["action"] == "clarify"
     assert evidence("add the first one", [])["action"] == "clarify"
 
@@ -366,3 +385,8 @@ def test_recovery_is_read_only_and_expires(web, clock, elapsed):
         assert not payloads(follow, "tool_started")
     assert not client.get("/api/cart").json()["items"]
     assert not client.get("/api/orders").json()
+    if elapsed < 180:
+        select = "Add two of the first option"
+        adapter.fixtures[select] = {"action": "add", "quantity": 2}
+        turn(client, headers, "select-alternative", text=select)
+        approve_selected_dish(client, adapter, headers, options[0])
