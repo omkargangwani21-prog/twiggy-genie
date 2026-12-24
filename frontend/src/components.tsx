@@ -289,7 +289,7 @@ export function Voice({ transcript }: { transcript: (s: string) => void }) {
     </>
   );
 }
-export function Tracker({ id }: { id: string }) {
+export function Tracker({ id, inline = false }: { id: string; inline?: boolean }) {
   const [data, update] = useState<Tracking>(),
     [err, error] = useState(""),
     [attempt, retry] = useState(0),
@@ -309,6 +309,13 @@ export function Tracker({ id }: { id: string }) {
       );
     return () => source.close();
   }, [id, attempt]);
+  if (inline)
+    return (
+      <div role="status" aria-label="Order updates">
+        Order #{id.slice(0, 8)} · {err || data?.status.replaceAll("_", " ") || "Connecting…"}
+        {err && <button onClick={() => retry((n) => n + 1)}>Retry tracking</button>}
+      </div>
+    );
   return (
     <>
       <p>Simulated delivery · #{id.slice(0, 8)}</p>

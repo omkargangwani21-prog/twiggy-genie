@@ -618,7 +618,7 @@ function Kitchen({
     : ["Paneer", "Chole", "Jeera Rice"];
   const shortcuts = (
     <div className="wrap">
-      {options.map((t) => (
+      {(chatEnabled ? [...options, "My usual"] : options).map((t) => (
         <button
           className="pill"
           key={t}
@@ -765,6 +765,7 @@ function Kitchen({
                     {s}
                   </div>
                 ))}
+                {order && !panel && <Tracker key={order} id={order} inline />}
               </div>
               {trace.length > 0 && (
                 <details>

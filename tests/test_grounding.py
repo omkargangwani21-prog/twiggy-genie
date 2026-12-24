@@ -176,3 +176,48 @@ def test_explicit_edits_and_ambiguity():
     swap = parse("Would you put D4242 in place of D3636?", "add")
     assert (swap.action, swap.target, swap.dish) == ("replace", "D3636", "D4242")
     assert parse("Put D4242 in place of D3636 if cheaper", "replace").action == "clarify"
+
+
+@pytest.mark.parametrize("message,tag", [
+    ("I cannot eat wheat. Show D4848", "gluten"),
+    ("Look up D4321 without peanuts", "peanut"),
+    ("Avoid eggs, find D2020", "egg"),
+])
+def test_fully_recognized_allergy_keeps_the_tag(message, tag):
+    result = parse(message, unknown_allergy=True)
+    assert not result.unknown_allergy and result.allergens == [tag]
+
+
+@pytest.mark.parametrize("message", [
+    "Find D4321 without peanuts and sesame",
+    "I cannot eat wheat. Show D4848 without mustard",
+    "Avoid soy, find D2020. I also react to sesame",
+    "Add D4321 without peanuts",
+])
+def test_mixed_or_mutating_request_retains_unknown_flag(message):
+    assert parse(message, unknown_allergy=True).unknown_allergy
+
+
+def test_history_read_is_private_and_rechecks_rules(web, engine):
+    from backend.app.turns import frequent_dish
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures.update({"add D1003": {"action": "add", "dish": "D1003"},
+                             "review": {"action": "preview"}, "no milk": {"action": "clarify"}})
+    turn(client, headers, "a", text="add D1003")
+    _, preview = turn(client, headers, "b", text="review")
+    approval = payloads(preview, "preview_ready")[0]["approval_id"]
+    turn(client, headers, "c", action={"type": "approve", "approval_id": approval})
+    assert frequent_dish(engine, "other-user") is None
+    _, events = turn(client, headers, "d", text="My usual")
+    assert payloads(events, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
+    turn(client, headers, "e", text="no milk")
+    _, events = turn(client, headers, "f", text="What do I usually order?")
+    assert not payloads(events, "recommendations")[0]["dishes"]
+    assert not client.get("/api/cart").json()["items"]
+    receipt = client.get("/api/orders").json()[0]
+    client.post("/api/orders/" + receipt["order_id"] + "/cancel", headers=headers, json={}).raise_for_status()
+    _, events = turn(client, headers, "g", text="My usual")
+    assert not payloads(events, "tool_started")
+    assert "non-cancelled" in payloads(events, "text_delta")[0]["text"]
+    assert len(adapter.messages) == 3

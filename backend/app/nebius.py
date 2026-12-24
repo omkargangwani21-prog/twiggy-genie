@@ -56,8 +56,12 @@ class NebiusAdapter:
             and account["extra_micro"] == 0
             and config.review is not None
             and account["lifetime_limit_micro"] <= config.review.limits.partition(not dev)
-            and 0 <= now - config.review.checked_at < 3600
-            and config.review.account_verified
+            and config.review.current(now, not dev)
+            and (config.review.protected_until is None or (
+                credit and not dev and config.review.protected_until <= min(
+                    config.pricing_expires, config.credit_expires, account["verified_until"]
+                )
+            ))
             and ((paid and not config.review.charges_blocked) or (credit and config.review.charges_blocked))
             and (bucket != "screening" or dev)
         )

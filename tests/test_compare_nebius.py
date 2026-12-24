@@ -17,6 +17,10 @@ def test_evidence_checks():
                             prompt=PROMPT_VERSION, rate_version="fixture", planned=len(rows), results=rows,
                             run_lock=configuration_digest(model, "fixture", cases())))
     assert len(compare(reports)) == 3
+    assert len(compare(reports[:2])) == 2
+    for invalid in (reports[:1], reports[:1] * 2, reports + reports[:1]):
+        with pytest.raises(ValueError):
+            compare(invalid)
     first = reports[0]
     for field, invalid in (("mode", "test"), ("run_lock", "different"), ("results", first["results"][:-1])):
         with pytest.raises(ValueError):

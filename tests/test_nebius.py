@@ -223,3 +223,24 @@ def test_paid_development_is_opt_in_and_bounded(provider, engine, clock):
         gate.reserve(owner, f"paid-{i}", 8192)
     with pytest.raises(InferenceUnavailable):
         gate.reserve(owner, "over-cap", 8192)
+
+
+def test_long_window_only_for_protected_production(provider, clock, engine):
+    config = provider[-1]
+    end = clock() + 38 * 86400
+    account = dict(rows(engine, inference_accounts)[0], verified_until=end)
+    review = config.review.model_copy(update={"protected_until": end})
+    prod = config.model_copy(update={"account_id": "nebius-production", "review": review,
+                                     "credit_expires": end, "pricing_expires": end})
+    now = clock() + 86400
+    def approved(settings):
+        return NebiusAdapter(settings, SecretStr("fixture-only")).verified(account, now, "normal")
+    assert approved(prod)
+    assert review.permits(now, True, "production", {}, 1)
+    assert not review.permits(end-60, True, "production", {}, 1)
+    assert not review.permits(now, False, "development", {}, 1, allow_charges=True)
+    assert not approved(prod.model_copy(update={"credit_expires": end-1}))
+    assert not approved(prod.model_copy(update={"pricing_expires": end-1}))
+    for change in ({"charges_blocked": False}, {"protected_until": end+3*86400}, {"account_verified": False}):
+        assert not approved(prod.model_copy(update={"review": review.model_copy(update=change)}))
+    assert not config.review.current(clock()+3600, False)

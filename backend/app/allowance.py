@@ -33,11 +33,21 @@ class Review(BaseModel):
     other_settled: int = Field(ge=0)
     account_verified: bool
     charges_blocked: bool
+    # Only a separately approved, credit-protected production window may outlive a batch.
+    protected_until: int | None = None
+
+    def current(self, now, production):
+        if now < self.checked_at or not self.account_verified:
+            return False
+        if self.protected_until is None:
+            return now - self.checked_at < 3600
+        return (production and self.charges_blocked
+                and now + 60 < self.protected_until <= self.checked_at + 40 * 86400)
 
     def permits(self, now, production, purpose, totals, maximum, *, allow_charges=False):
         policy = self.limits
         valid = {"production"} if production else {"development", "official", "comparison", "regression"}
-        if (not self.account_verified or not self.charges_blocked  and not (allow_charges and not production)or not 0 <= now - self.checked_at < 3600
+        if (not self.current(now, production) or (not self.charges_blocked and not (allow_charges and not production))
                 or purpose not in valid or not set(totals) <= valid):
             return False
         spent = sum(totals.values())

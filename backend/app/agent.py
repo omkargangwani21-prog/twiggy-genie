@@ -13,7 +13,7 @@ from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, cont
 from backend.app.contract import Failure
 from backend.app.grounding import evidence, resolve
 from backend.app.inference import InferenceUnavailable
-from backend.app.turns import add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
+from backend.app.turns import frequent_dish, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
 
 EXPLICIT_COMMANDS = {
@@ -125,16 +125,30 @@ class AgentWorker:
         state = await run_in_threadpool(context_for_turn, self.engine, job.session.owner)
         state["review_interrupted"] = job.interrupted_approval
         hints = evidence(message, state["shown"])
+        history_request = re.fullmatch(
+            r"(?:(?:show|suggest|find|recommend)(?: me)? )?(?:my usual(?: dish)?|my most ordered dish|what do i usually order)[?.!]*",
+            message.casefold(),
+        )
+        if history_request:
+            previous = await run_in_threadpool(frequent_dish, self.engine, job.session.owner)
+            if not previous:
+                await self.say(job, "I don't have any non-cancelled orders to go on. Which dish would you like?")
+                return
+            # Resolve history on the server. Never send order history to the provider.
+            hints = {"action": "search", "dish": previous, "quantity": 1}
         state["evidence"] = hints
         if state["shown"]:
             await run_in_threadpool(save_shown, self.engine, job, [])
-        if self.inference.enabled and not job.request.quick_command:
+        if self.inference.enabled and not job.request.quick_command and not history_request:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
         elif hints.get("action"):
             intent = Intent(action="clarify")
         else:
             raise InferenceUnavailable("Try looking up a dish by catalogue ID or use the menu to browse by name.")
         intent = resolve(intent, message, hints)
+        if history_request:
+            message = previous
+            await self.say(job, "Checking a dish from your past orders against your current preferences.")
         if self.resolved_observer:
             self.resolved_observer(intent)
         if not await run_in_threadpool(session_by_digest, self.engine, job.session.key, self.now()):

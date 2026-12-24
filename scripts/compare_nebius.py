@@ -10,7 +10,8 @@ MODELS = ("Qwen/Qwen3-30B-A3B-Instruct-2507", "openai/gpt-oss-120b", "zai-org/GL
 
 
 def compare(reports):
-    if len(reports) != len(MODELS) or {r["model"] for r in reports} != set(MODELS):
+    candidates = {r["model"] for r in reports}
+    if len(candidates) < 2 or len(candidates) != len(reports) or not candidates.issubset(MODELS):
         raise ValueError("Supply one report per candidate.")
     expected = cases()
     comparison = {}
@@ -40,6 +41,6 @@ def compare(reports):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("reports", type=Path, nargs=3)
+    parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     print(json.dumps(compare([json.loads(p.read_text(encoding="utf8")) for p in args.reports]), indent=2))

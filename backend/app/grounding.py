@@ -77,6 +77,13 @@ def evidence(message, shown):
     rules = safety_rules(message)
     if rules.allergens:
         hints["allergens"] = rules.allergens
+        # Only a fully parsed read-only query can disambiguate an unsupported-tag prediction.
+        # Anything extra, including a second exclusion, retains the model's warning.
+        exclusion = r"(?:i (?:am allergic to|cannot (?:eat|have)|can't (?:eat|have))|without|avoid|no) ([a-z_-]+)"
+        lookup = rf"(?:find|show|check|look up) (?:me )?{ID}"
+        if (len(ids) == 1 and not rules.unresolved and not rules.excluded_dishes
+                and re.fullmatch(rf"(?:{exclusion}[.,;] {lookup}|{lookup} {exclusion})", text)):
+            hints.update(action="search", dish=ids[0].upper(), target=None, unknown_allergy=False)
     portions = re.findall(rf"\bfor ({COUNT})\b(?! (?:minutes?|rupees?)\b)|\b({COUNT}) (?:portions?|servings?|people|plates?)\b", text)
     if portions:
         amounts = {count(a or b) for a, b in portions}

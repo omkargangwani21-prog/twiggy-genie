@@ -196,6 +196,20 @@ def get_turn_events(engine, owner, turn_id, after, now):
     return state, events
 
 
+def frequent_dish(engine, owner):
+    """Return one real choice from this user's non-cancelled order history."""
+    from sqlalchemy import func
+    from backend.app.db import orders, order_items
+
+    with engine.connect() as connection:
+        return connection.scalar(select(order_items.c.dish_id).join(
+            orders, orders.c.id == order_items.c.order_id,
+        ).where(orders.c.user_id == owner, orders.c.cancelled_at.is_(None))
+            .group_by(order_items.c.dish_id)
+            .order_by(func.count().desc(), func.max(orders.c.placed_at).desc(), order_items.c.dish_id)
+            .limit(1))
+
+
 def context_for_turn(engine, owner):
     with transaction(engine) as connection:
         profile = connection.execute(select(profiles).where(profiles.c.user_id == owner)).mappings().one()
