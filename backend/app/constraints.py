@@ -119,12 +119,16 @@ def safety_rules(text):
         diet = "veg"
     elif contains_phrase(clean, "eggetarian"):
         diet = "eggetarian"
-    no_heat = bool(re.search(r"\b(?:no spice|no heat|not spicy|zero spice)\b", clean))
+    no_heat = bool(re.search(r"\b(?:no spice|no heat|not spicy|zero spice|non[ -]?spicy|no spicy|avoid spicy)\b", clean))
+    # Keep explicit heat preferences even when the extractor treats them as a dish name.
+    mild = bool(re.search(r"\b(?:mildly|less|lightly|not too|not very|slightly) spicy\b", clean))
+    spicy = not (mild or no_heat) and bool(re.search(r"\bspicy\b", clean))
     per_item = bool(re.search(r"\b(?:each|per dish|per item|per person)\b", clean))
     return Rules(allergens=sorted(tags), excluded_dishes=sorted(excluded)[:20], unresolved=unresolved,
                  max_eta_minutes=deadline if deadline and 1 <= deadline <= 300 else None,
                  requested_city=city_from_text(text), budget_paise=None if per_item else budget,
-                 unit_max_paise=budget if per_item else None, diet=diet, max_spice=0 if no_heat else None)
+                 unit_max_paise=budget if per_item else None, diet=diet,
+                 min_spice=3 if spicy else None, max_spice=0 if no_heat else 2 if mild else None)
 
 
 def intent_rules(intent, message):

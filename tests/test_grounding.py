@@ -245,3 +245,15 @@ def test_availability_and_unique_reference_with_cart_destination():
     assert evidence(instruction, ["D0501", "D0502"]) == {"action": "clarify"}
     assert evidence(instruction, []) == {"action": "clarify"}
     assert not evidence(instruction + " if cheap", ["D0501"]).get("dish")
+
+
+@pytest.mark.parametrize("text,limits", [
+    ("Very spicy noodles", (3, None)),
+    ("Not too spicy please", (None, 2)),
+    ("non-spicy rice", (None, 0)),
+    ("Avoid spicy food", (None, 0)),
+    ("Plain rolls", (None, None)),
+])
+def test_heat_preferences_survive_missing_model_slots(text, limits):
+    rules = safety_rules(text)
+    assert (rules.min_spice, rules.max_spice) == limits
