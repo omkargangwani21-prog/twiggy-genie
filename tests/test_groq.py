@@ -30,6 +30,35 @@ def test_invalid_review(invalid):
         FreeReview(**(review() | invalid))
 
 
+def test_protected_production_window(monkeypatch, engine):
+    now = int(time.time())
+    settings = review() | {"verified_at": now, "protected_until": now + 38 * 86400}
+    with pytest.raises(ValidationError):
+        FreeReview(**settings)
+    settings["charges_blocked"] = True
+    with pytest.raises(ValidationError):
+        FreeReview(**(settings | {"protected_until": now + 40 * 86400 + 1}))
+    monkeypatch.setenv("TWIGGY_INFERENCE", "groq-free")
+    monkeypatch.setenv("TWIGGY_GROQ_REVIEW", json.dumps(settings))
+    monkeypatch.setenv("GROQ_API_KEY", "fixture")
+    monkeypatch.setenv("TWIGGY_ENV", "production")
+    assert configured_adapter() is None
+    monkeypatch.setenv("TWIGGY_GROQ_PROD_KEY", "fixture")
+    assert configured_adapter() is None
+    monkeypatch.setenv("GROQ_API_KEY", "different")
+    adapter = configured_adapter()
+    assert adapter.account_id.endswith("-production")
+    register(engine, adapter)
+    from backend.app.web_tables import inference_accounts
+    account = rows(engine, inference_accounts)[0]
+    assert adapter.verified(account, now + 86400, "production")
+    assert not adapter.verified(account, settings["protected_until"] - 60, "production")
+    assert not adapter.verified(dict(account, verified_until=now + 3600), now + 86400, "production")
+    monkeypatch.setenv("TWIGGY_ENV", "development")
+    assert configured_adapter() is None
+    assert not FreeReview(**review()).fresh(now + 3600)
+
+
 def test_no_implicit_access(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "fixture")
     monkeypatch.setenv("TWIGGY_GROQ_REVIEW", json.dumps(review()))

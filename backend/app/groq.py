@@ -6,7 +6,7 @@ import time
 from typing import Literal
 
 import httpx2
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import select
 
 from backend.app.constraints import Intent
@@ -31,9 +31,24 @@ class FreeReview(BaseModel):
     tpm: int = Field(ge=1024, le=8000)
     tpd: int = Field(ge=1024, le=200000)
     input_cap: Literal[131072] = 131072
+    protected_until: int | None = None
+    charges_blocked: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def validate_window(self):
+        if self.protected_until is None:
+            if self.charges_blocked is not None:
+                raise ValueError("Missing protection deadline.")
+        elif not self.charges_blocked or not 3600 < self.protected_until - self.verified_at <= 40 * 86400:
+            raise ValueError("A protected production review requires a verified cutoff within 40 days.")
+        return self
+
+    @property
+    def expires_at(self):
+        return self.protected_until or self.verified_at + 3600
 
     def fresh(self, now):
-        return 0 <= now - self.verified_at < 3600 - 60
+        return self.verified_at <= now < self.expires_at - 60
 
 
 def strict_schema():
@@ -62,6 +77,8 @@ class GroqAdapter:
         self.config, self._key, self._transport = config, key, transport
         self.model = config.model
         self.account_id = "groq-free-" + self.model.split("/")[-1]
+        if config.protected_until is not None:
+            self.account_id += "-production"
 
     def verified(self, account, now, bucket):
         return (self.config.fresh(now) and account["verified_until"] > now + 60
@@ -149,8 +166,14 @@ def configured_adapter():
         return None
     try:
         review = FreeReview.model_validate_json(os.environ["TWIGGY_GROQ_REVIEW"])
+        production = os.getenv("TWIGGY_ENV") == "production"
+        if production != (review.protected_until is not None):
+            return None
+        key = "TWIGGY_GROQ_PROD_KEY" if production else "GROQ_API_KEY"
+        if production and os.environ[key] == os.getenv("GROQ_API_KEY"):
+            return None
         if review.fresh(time.time()):
-            return GroqAdapter(review, SecretStr(os.environ["GROQ_API_KEY"]))
+            return GroqAdapter(review, SecretStr(os.environ[key]))
     except (ValueError, KeyError):
         pass
     return None

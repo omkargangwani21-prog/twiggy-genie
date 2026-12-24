@@ -19,7 +19,7 @@ def register(engine, adapter):
         if connection.scalar(select(ledger.c.attempt_id).where(
                 ledger.c.account_id == adapter.account_id, ledger.c.settled_micro.is_(None)).limit(1)):
             raise ValueError("Reconcile outstanding Groq requests before renewing the review.")
-        expiry = adapter.config.verified_at + 3600
+        expiry = adapter.config.expires_at
         if account:
             if (account["model"] != adapter.model or account["mode"] != "live" or not account["enabled"]
                     or not account["no_overage"] or account["rate_version"] != adapter.rate_version
@@ -38,13 +38,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model", choices=MODELS)
     parser.add_argument("--verified-free-no-billing", action="store_true", required=True)
+    parser.add_argument("--protected-until", type=int, help="Verified production protection deadline in Unix seconds.")
+    parser.add_argument("--verified-provider-block", action="store_true")
     parser.add_argument("--limits", type=int, nargs=4, metavar=("RPM", "RPD", "TPM", "TPD"), required=True)
     args = parser.parse_args()
-    if not os.getenv("GROQ_API_KEY") or not os.getenv("TWIGGY_DATABASE_URL"):
+    production = os.getenv("TWIGGY_ENV") == "production"
+    if production != (args.protected_until is not None) or production != args.verified_provider_block:
+        parser.error("Production requires both a protection deadline and verified provider block.")
+    key = "TWIGGY_GROQ_PROD_KEY" if production else "GROQ_API_KEY"
+    if not os.getenv(key) or not os.getenv("TWIGGY_DATABASE_URL"):
         parser.error("A project key and a migrated persistent ledger are required.")
     rpm, rpd, tpm, tpd = args.limits
-    raw = os.environ["GROQ_API_KEY"]
+    raw = os.environ[key]
+    if production and raw == os.getenv("GROQ_API_KEY"):
+        parser.error("Use a separate production key.")
     review = FreeReview(plan="free", billing_enabled=False, verified_at=int(time.time()), model=args.model,
+                        protected_until=args.protected_until, charges_blocked=True if production else None,
                         key_sha256=hashlib.sha256(raw.encode()).hexdigest(), rpm=rpm, rpd=rpd, tpm=tpm, tpd=tpd)
     register(make_engine(), GroqAdapter(review, SecretStr(raw)))
     print(review.model_dump_json())
