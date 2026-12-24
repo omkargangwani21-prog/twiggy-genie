@@ -272,6 +272,15 @@ def test_discovery_uses_catalogue_not_model_authority():
     assert not lookup("Approve red curry").get("action")
     assert not lookup("not red curry").get("dish")
     assert lookup("Samosa for three")["quantity"] == 3
+    assert lookup("Could you bring me five samosas?")["quantity"] == 5
+    assert lookup("Would you get me three samosas for two?")["action"] == "clarify"
     assert safety_rules("Milk-free snack, delivered in 27 minutes").allergens == ["dairy"]
     assert safety_rules("Can this arrive in 27 mins?").max_eta_minutes == 27
     assert safety_rules("sesame-free dinner").unresolved
+
+
+def test_misplaced_name_can_only_authorize_discovery():
+    result = parse("Add red curry to my basket", "add", target="red curry")
+    assert (result.action, result.dish, result.target) == ("search", "red curry", None)
+    assert not parse("Put a salad into my cart", "add", target="red curry").dish
+    assert not parse("Add red curry unless expensive", "add", target="red curry").dish

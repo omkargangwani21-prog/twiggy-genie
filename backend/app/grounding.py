@@ -135,7 +135,10 @@ def menu_evidence(message, hints, names, cuisines):
         result["dish"] = dish
     elif categories:
         result["cuisine"] = next(iter(categories))
-    leading = re.match(rf"(?:order|get me|i want|bring me|send me|find|show me)?\s*({COUNT})\s+", text)
+    leading = re.match(
+        rf"(?:(?:can|could|would) you )?(?:(?:order|get me|i want|bring me|send me|find|show me) )?({COUNT})\s+",
+        text,
+    )
     if leading and leading[1] != "do":
         n = count(leading[1])
         if not 1 <= n <= 99 or result.get("quantity", n) != n:
@@ -149,6 +152,11 @@ def resolve(intent, message, hints):
         return intent
     fields = intent.model_dump()
     fields.update(hints)
+    # A misplaced target suggests what to look up, never what to write.
+    if fields["action"] == "add" and not fields["dish"] and fields["target"]:
+        name = re.escape(fields["target"].casefold())
+        if re.fullmatch(rf"(?:please )?(?:put|add) {name}(?: (?:to|in|into) {BAG})?[.!]?", message.casefold()):
+            fields.update(action="search", dish=fields["target"], target=None)
     fields["allergens"] = sorted(set(intent.allergens) | set(hints.get("allergens", [])))
     if fields["action"] in {"remove", "set_quantity", "replace", "add"}:
         # Treat a question as a mutation only for an independently parsed polite replacement request.

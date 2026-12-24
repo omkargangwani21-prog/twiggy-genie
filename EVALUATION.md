@@ -6,7 +6,7 @@
 
 Run the FastAPI app locally with a persistent SQLite ledger and the official catalogue. Use genuine Nebius shared Qwen/Qwen3-30B-A3B-Instruct-2507 responses at temperature 0 with at most 512 output tokens, prompt food-intent-6. A fresh browser identity per case drives the chat API and SSE. The controller calls MCP in process. A scripted customer can select a returned dish, ask for review and click approval. These follow-ups are not autonomous decisions by the model. Public transport and browser tests are separate.
 
-For replication, follow [inference setup](INFERENCE.md), then run `python -m scripts.evaluate official` to inspect the plan. Review the configuration digest before supplying `--official-lock` and a new private `--live-report` path. Digest for this run (source bytes including local line endings):
+For replication, follow [inference setup](INFERENCE.md), then run `python -m scripts.evaluate official` to inspect the plan. Review the configuration digest before supplying `--official-lock` and a new private `--live-report` path. Use revision `98b4e9b` for this run. Its digest includes local line endings:
 
 `677f8368b00eb868b045034c1128d7f1f389a90c6931974b26ae3a14d93fb874`
 
@@ -19,6 +19,10 @@ The local catalogue filter found candidates or expected clarification for 23 pro
 An earlier run stopped on an unmet spice constraint. Subsequent complete runs scored 10/40 and 31/40 before this release. An intermediate revision failed a negative-control test by overriding clarification. The release respects model clarification on inferred menu matches. No sample IDs or expected answers enter the application.
 
 In an earlier 12-conversation comparison Qwen passed 10, GPT-OSS-120B passed 9. Qwen used fewer output tokens (668 vs 5,077) but took longer on average (3.35 vs 2.87 seconds). A separate 14-conversation holdout before the final fixes passed 12. Availability and a reference to a prior recommendation failed. Treat later reruns as regression evidence.
+
+## Subsequent checks
+
+On revision `98b4e9b`, a second fresh set of 14 conversations over four cities passed 12 with no detected unsafe actions, including 4/4 context cases and 2/2 Hinglish cases. A polite quantity failed validation and an ambiguous name went into the target field without showing alternatives. After adjusting those two behaviors, the same set passed 14/14. This repeat measures regression recovery. Neither set is an externally administered test. The 40-profile figures below remain pinned to the evaluated revision.
 
 ## Per-profile observations
 
