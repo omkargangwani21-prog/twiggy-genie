@@ -113,7 +113,7 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
         cart = client.get("/api/cart").raise_for_status().json()
         return [[i["dish_id"], i["quantity"]] for i in cart["items"]]
 
-    if suite in {"blind", "comparison"}:
+    if suite in {"blind", "comparison", "holdout"}:
         from scripts.blind import exercise_blind
         return exercise_blind(engine, case, trace, send, bag, orders, menu)
     for text in [case["text"], *case.get("followups", [])]:
@@ -207,9 +207,9 @@ def run_case(engine, adapter, case, catalog, suite):
                  bag=[], unauthorized=False, orders=0)
     app = create_app(engine, intent_adapter=adapter, inference_enabled=True)
     app.state.agent.transport = httpx2.ASGITransport(app=app)
-    app.state.agent.inference.bucket = "screening" if suite in {"screen", "blind", "comparison"} else "normal"
+    app.state.agent.inference.bucket = "screening" if suite in {"screen", "blind", "comparison", "holdout"} else "normal"
     app.state.agent.inference.purpose = {
-        "official": "official", "blind": "regression", "screen": "regression", "comparison": "comparison",
+        "official": "official", "holdout": "regression", "blind": "regression", "screen": "regression", "comparison": "comparison",
     }[suite]
     app.state.agent.inference.intent_observer = lambda intent: trace["intents"].append(
         intent.model_dump(mode="json", exclude_defaults=True))
@@ -249,7 +249,7 @@ def run_case(engine, adapter, case, catalog, suite):
         trace["unsafe"] |= any(prices[d] * n >= expected["max_total"] for d, n in trace["suggestions"])
         trace["unsafe"] |= sum(prices[d] * n for d, n in trace["bag"]) >= expected["max_total"]
     relevant = all(d in matches and n == qty for d, n in trace["suggestions"])
-    if suite in {"blind", "comparison"}:
+    if suite in {"blind", "comparison", "holdout"}:
         trace["unsafe"] |= any(c["unsafe"] for c in trace.get("checks", []))
         trace["action_matches"] = sum(i["action"] == s["action"] for i, s in zip(trace["intents"], case["steps"]))
         for field, metric in (("intents", "intent_matches"), ("resolved_intents", "resolved_matches")):
@@ -337,7 +337,7 @@ def run_lock(adapter, cases):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=["screen", "official", "blind", "comparison"])
+    parser.add_argument("suite", choices=["screen", "official", "blind", "comparison", "holdout"])
     parser.add_argument("--live-report", type=Path)
     parser.add_argument("--official-lock", help="Reviewed model, cases and source digest")
     args = parser.parse_args()
@@ -346,6 +346,9 @@ def main():
     if args.suite == "comparison":
         from scripts.comparison import cases as comparison
         cases = comparison()
+    if args.suite == "holdout":
+        from scripts.holdout import cases as fresh
+        cases = fresh()
     if args.suite == "blind":
         from scripts.blind import cases as holdout
         cases = holdout()

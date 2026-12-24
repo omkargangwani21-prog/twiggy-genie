@@ -64,6 +64,10 @@ def evidence(message, shown):
     if not ids and (re.search(r"\b(?:undecided|no idea|haven't decided|can't decide|not sure what)\b", text)
                     or re.fullmatch(r"(?:pick|choose|suggest|recommend)(?: me)? (?:a meal|food|something)|surprise me", text)):
         return {"action": "clarify"}
+    # Option questions refer to the menu even if a model predicts a cart read.
+    options = re.fullmatch(r"(?:any|what|which)(?: are the)? ([a-z][a-z -]{1,55}?) (?:options|choices)(?: available)?(?: (?:today|tonight|this morning|this afternoon|this evening))?", text)
+    if options and not re.search(r"\b(?:or|and|with|no|without|under|for|cart|checkout|order|payment)\b", options[1]):
+        hints.update(action="search", dish=options[1], target=None)
     if ids and not add:
         if re.match(r"(?:add|put|remove|delete|take out)\b", text):
             # A partial ID command could include alternatives, negation or another instruction.
@@ -72,7 +76,8 @@ def evidence(message, shown):
                        and re.search(r"\b(?:cost|price|pay)\b", text))
         if (re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
                 or re.match(rf"(?:what|how) about {ID}\b", text)
-                or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query):
+                or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query
+                or re.fullmatch(rf"(?:price|cost|rate)(?: check)? (?:of|on|for) {ID}", text)):
             hints.update(action="search", dish=ids[0].upper(), target=None)
     rules = safety_rules(message)
     if rules.allergens:

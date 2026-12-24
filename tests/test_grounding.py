@@ -221,3 +221,18 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     assert not payloads(events, "tool_started")
     assert "non-cancelled" in payloads(events, "text_delta")[0]["text"]
     assert len(adapter.messages) == 3
+
+
+@pytest.mark.parametrize("text,dish", [
+    ("Which rajma choices today?", "rajma"),
+    ("Cost of D0201?", "D0201"),
+    ("Price check for D0912", "D0912"),
+])
+def test_menu_questions_are_read_only(text, dish):
+    resolved = resolve(Intent(action="preview"), text, evidence(text, []))
+    assert (resolved.action, resolved.dish) == ("search", dish)
+
+
+def test_options_do_not_swallow_constraints_or_choices():
+    assert not evidence("Any rice or roti options?", []).get("dish")
+    assert not evidence("Any soup without nuts options?", []).get("dish")
