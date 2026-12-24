@@ -80,6 +80,12 @@ def safety_rules(text):
     clean = text.casefold()
     known_tags = set(get_args(Allergen))
     tags, excluded, unresolved = set(), set(), False
+    for match in re.finditer(r"\b(tree[ -]nuts?|[a-z]+)[ -]free\b", clean):
+        tag = normalize_allergen(match[1])
+        if tag in known_tags:
+            tags.add(tag)
+        elif match[1] not in {"delivery", "get", "for", "is", "a"}:
+            unresolved = True
     for match in EXCLUSION.finditer(clean):
         for part in re.split(r"\b(?:and|or)\b", match.group(1)):
             term = re.split(r"\b(?:please|under|for|in|from|today|thanks|but)\b", part, maxsplit=1)[0].strip()
@@ -102,6 +108,8 @@ def safety_rules(text):
             minutes = Decimal(match[2]) * (60 if unit[1].startswith("hour") else 1)
             strict = match[1] in {"under", "below", "less than"}
             deadlines.append(int(minutes) - int(strict and minutes == int(minutes)))
+    for value in re.findall(r"\b(?:arrive[s]?|delivered|deliver|delivery) (?:in|within) (\d{1,3}) min(?:ute)?s?\b", clean):
+        deadlines.append(int(value))
     deadline = min(deadlines, default=None)
     if deadline is not None and deadline < 1:
         unresolved = True
@@ -136,7 +144,10 @@ def intent_rules(intent, message):
     return Rules(
         allergens=intent.allergens, excluded_dishes=intent.excluded_dishes, unresolved=intent.unknown_allergy,
         diet=intent.diet, requested_city=city_from_text(message),
-        cuisine=intent.cuisine if intent.cuisine and contains_phrase(message, intent.cuisine) else None,
+        cuisine=intent.cuisine if intent.cuisine and (
+            contains_phrase(message, intent.cuisine) or
+            (intent.cuisine.endswith("s") and len(intent.cuisine) > 2 and contains_phrase(message, intent.cuisine[:-1]))
+        ) else None,
         budget_paise=cap if intent.price_scope == "total" else None,
         unit_max_paise=cap if intent.price_scope == "each" else None,
         min_spice=intent.min_spice, max_spice=intent.max_spice,

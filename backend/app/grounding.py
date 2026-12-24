@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, monetary_limit, safety_rules
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, contains_phrase, monetary_limit, safety_rules
 
 ID = r"d[0-9]{4}"
 COUNT = r"(?:[0-9]+|" + "|".join(NUMBER_WORDS) + ")"
@@ -104,6 +104,44 @@ def evidence(message, shown):
         scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether|entire budget)\b", text) else "unclear"
         hints.update(price_limit=cap[2], price_exclusive=cap[1] in {"under", "below", "less than"}, price_scope=scope)
     return hints
+
+
+def menu_evidence(message, hints, names, cuisines):
+    """Recover read-only discovery from real menu terms, never a write or an approval."""
+    text = " ".join(message.casefold().split())
+    if hints.get("action") or re.search(
+        r"\b(?:add|put|remove|delete|replace|swap|change|set|make|cancel|approve|cart|bag|basket|checkout|review|instead|or|don't|not|never|ignore|avoid|exclude)\b", text
+    ):
+        return hints
+    # Match entire phrases only. Variants in parentheses share the base dish.
+    def matches(values):
+        found = {name for name in values if re.search(r"(?<!\w)" + re.escape(name) + r"s?(?!\w)", text)}
+        return {name for name in found if not any(name != other and name in other for other in found)}
+
+    dishes = matches(names)
+    if len(dishes) > 1:
+        return {**hints, "action": "clarify"}
+    dish = next(iter(dishes), None)
+    # Preserve the canonical cuisine for exact eligibility checks.
+    categories = {c for c in cuisines if contains_phrase(text, c) or
+                  (c.endswith("s") and contains_phrase(text, c[:-1]))}
+    meal = re.search(r"\b(?:lunch|breakfast|dinner|snack|meal|food|brunch|supper)\b", text)
+    if not (dish or categories or meal or safety_rules(text).min_spice):
+        return hints
+    if len(categories) > 1 and not dish:
+        return {**hints, "action": "clarify"}
+    result = {**hints, "action": "search", "target": None}
+    if dish:
+        result["dish"] = dish
+    elif categories:
+        result["cuisine"] = next(iter(categories))
+    leading = re.match(rf"(?:order|get me|i want|bring me|send me|find|show me)?\s*({COUNT})\s+", text)
+    if leading and leading[1] != "do":
+        n = count(leading[1])
+        if not 1 <= n <= 99 or result.get("quantity", n) != n:
+            return {**hints, "action": "clarify"}
+        result["quantity"] = n
+    return result
 
 
 def resolve(intent, message, hints):

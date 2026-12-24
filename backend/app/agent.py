@@ -1,5 +1,6 @@
 import re
 import time
+from functools import cached_property
 from datetime import datetime
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import evidence, resolve
+from backend.app.grounding import evidence, menu_evidence, resolve
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import frequent_dish, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
@@ -66,6 +67,8 @@ def _line(cart, target, text):
 def _grounded_term(term, message, hints):
     if term and contains_phrase(message, term):
         return term
+    if term and hints.get("action") == "search" and hints.get("dish") == term and contains_phrase(message, term + "s"):
+        return term
     if term and hints.get("action") == "add" and hints.get("dish") == term:
         return term
     return None
@@ -76,6 +79,19 @@ class AgentWorker:
 
     def __init__(self, engine, now, inference, *, transport=None):
         self.engine, self.now, self.inference, self.transport = engine, now, inference, transport
+
+    @cached_property
+    def menu_terms(self):
+        # Immutable seeded catalogue. Do not cache prices, availability or user data.
+        from sqlalchemy import select
+        from backend.app.db import dishes, restaurants
+
+        with self.engine.connect() as conn:
+            names = {name.split(" (")[0].casefold() for name in conn.scalars(select(dishes.c.name).distinct())}
+            cuisines = {s.casefold() for s in conn.scalars(select(restaurants.c.cuisine).distinct())}
+        # A two-word trailing phrase can identify a regional variant without its prefix.
+        names.update({" ".join(name.split()[-2:]) for name in names if len(name.split()) >= 3})
+        return names, cuisines
 
     async def event(self, job, kind, payload):
         await run_in_threadpool(add_event, self.engine, job.turn_id, kind, payload)
@@ -124,7 +140,10 @@ class AgentWorker:
         message = job.request.text.strip()
         state = await run_in_threadpool(context_for_turn, self.engine, job.session.owner)
         state["review_interrupted"] = job.interrupted_approval
-        hints = evidence(message, state["shown"])
+        explicit = hints = evidence(message, state["shown"])
+        if self.inference.enabled and not job.request.quick_command and not hints.get("action"):
+            terms = await run_in_threadpool(lambda: self.menu_terms)
+            hints = menu_evidence(message, hints, *terms)
         history_request = re.fullmatch(
             r"(?:(?:show|suggest|find|recommend)(?: me)? )?(?:my usual(?: dish)?|my most ordered dish|what do i usually order)[?.!]*",
             message.casefold(),
@@ -141,6 +160,9 @@ class AgentWorker:
             await run_in_threadpool(save_shown, self.engine, job, [])
         if self.inference.enabled and not job.request.quick_command and not history_request:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
+            if intent.action == "clarify":
+                # A partial catalogue match cannot settle an ambiguous instruction.
+                hints = explicit
         elif hints.get("action"):
             intent = Intent(action="clarify")
         else:

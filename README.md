@@ -4,6 +4,8 @@ Twiggy Genie is a simulated food-ordering service with browser accounts and a St
 
 The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients use its `/mcp` endpoint. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
 
+See the [model comparison and 40-profile evaluation](EVALUATION.md) for measured local results and limitations.
+
 ## React kitchen
 
 The Docker image builds the React frontend and serves it at `/` from FastAPI.

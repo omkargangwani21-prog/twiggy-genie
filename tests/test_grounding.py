@@ -257,3 +257,21 @@ def test_availability_and_unique_reference_with_cart_destination():
 def test_heat_preferences_survive_missing_model_slots(text, limits):
     rules = safety_rules(text)
     assert (rules.min_spice, rules.max_spice) == limits
+
+
+def test_discovery_uses_catalogue_not_model_authority():
+    from backend.app.grounding import menu_evidence
+
+    def lookup(message):
+        return menu_evidence(message, evidence(message, []), {"red curry", "samosa"}, {"thai"})
+
+    assert lookup("Bring me 4 samosas") == {"action": "search", "dish": "samosa", "quantity": 4, "target": None}
+    assert lookup("Thai dinner")["cuisine"] == "thai"
+    assert lookup("Red curry and samosa")["action"] == "clarify"
+    assert not lookup("Remove red curry").get("action")
+    assert not lookup("Approve red curry").get("action")
+    assert not lookup("not red curry").get("dish")
+    assert lookup("Samosa for three")["quantity"] == 3
+    assert safety_rules("Milk-free snack, delivered in 27 minutes").allergens == ["dairy"]
+    assert safety_rules("Can this arrive in 27 mins?").max_eta_minutes == 27
+    assert safety_rules("sesame-free dinner").unresolved
