@@ -236,3 +236,12 @@ def test_menu_questions_are_read_only(text, dish):
 def test_options_do_not_swallow_constraints_or_choices():
     assert not evidence("Any rice or roti options?", []).get("dish")
     assert not evidence("Any soup without nuts options?", []).get("dish")
+
+
+def test_availability_and_unique_reference_with_cart_destination():
+    assert evidence("Does anyone serve some red curry?", [])["dish"] == "red curry"
+    instruction = "Add this one to the bag"
+    assert evidence(instruction, ["D0501"])["dish"] == "D0501"
+    assert evidence(instruction, ["D0501", "D0502"]) == {"action": "clarify"}
+    assert evidence(instruction, []) == {"action": "clarify"}
+    assert not evidence(instruction + " if cheap", ["D0501"]).get("dish")

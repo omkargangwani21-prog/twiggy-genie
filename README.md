@@ -10,6 +10,10 @@ The Docker image builds the React frontend and serves it at `/` from FastAPI.
 Use the same HTTPS origin for the browser, API and event streams. Set
 `TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
 
+### Ordering from history
+
+After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
+
 ### Judge access
 
 Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a fresh email such as `review-unique@example.test` with a password of at least 12 characters. These are isolated simulated accounts. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.

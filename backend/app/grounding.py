@@ -49,7 +49,7 @@ def evidence(message, shown):
         return {"action": "preview"}
     if re.fullmatch(rf"(?:show(?: me)?|view|open) {BAG}", text):
         return {"action": "view_cart"}
-    if re.fullmatch(rf"(?:add|put) {REFERENCE}", text):
+    if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
         return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
@@ -66,7 +66,9 @@ def evidence(message, shown):
         return {"action": "clarify"}
     # Option questions refer to the menu even if a model predicts a cart read.
     options = re.fullmatch(r"(?:any|what|which)(?: are the)? ([a-z][a-z -]{1,55}?) (?:options|choices)(?: available)?(?: (?:today|tonight|this morning|this afternoon|this evening))?", text)
-    if options and not re.search(r"\b(?:or|and|with|no|without|under|for|cart|checkout|order|payment)\b", options[1]):
+    if not options:
+        options = re.fullmatch(r"(?:(?:do you|does anyone) (?:have|serve|offer)|can i find) (?:any |some )?([a-z][a-z -]{1,55})", text)
+    if options and not re.search(r"\b(?:or|and|with|no|without|under|for|cart|checkout|order|payment|allergy|avoid|exclude|options|choices)\b", options[1]):
         hints.update(action="search", dish=options[1], target=None)
     if ids and not add:
         if re.match(r"(?:add|put|remove|delete|take out)\b", text):
