@@ -89,6 +89,7 @@ class Menu(StrictModel):
 
 
 class FindDishes(StrictModel):
+    restaurant_id: RestaurantId | None = None
     query: SearchText | None = None
     city: City | None = None
     cuisine: SearchText | None = None

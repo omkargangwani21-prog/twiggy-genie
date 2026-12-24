@@ -284,3 +284,82 @@ def test_misplaced_name_can_only_authorize_discovery():
     assert (result.action, result.dish, result.target) == ("search", "red curry", None)
     assert not parse("Put a salad into my cart", "add", target="red curry").dish
     assert not parse("Add red curry unless expensive", "add", target="red curry").dish
+
+
+def test_restaurant_search_and_ordinal_are_scoped(web):
+    client, adapter = web
+    headers = signup(client)
+    message = "Order something from Desi Darbar 11"
+    adapter.fixtures[message] = {"action": "add", "dish": "something"}
+    _, events = turn(client, headers, "venue-search", text=message)
+    options = payloads(events, "recommendations")[0]["dishes"]
+    assert len(options) >= 2 and all(d["restaurant_id"] == "R011" for d in options)
+    assert client.get("/api/cart").json()["items"] == []
+    select = "Put the second option in my bag"
+    adapter.fixtures[select] = {"action": "add", "dish": "D1003"}
+    turn(client, headers, "venue-select", text=select)
+    assert [i["dish_id"] for i in client.get("/api/cart").json()["items"]] == [options[1]["dish_id"]]
+
+
+@pytest.mark.parametrize("message,fragment", [
+    ("Show me choices from Desi Darbar 65", "closed"),
+    ("Get me food at Desi House 12", "outside"),
+    ("Order from Northern Hut 898", "which restaurant"),
+    ("Show me Desi Darbar 11 or Dosa House 41", "which restaurant"),
+    ("Show D1003 from Desi Darbar 11", "no matching dish"),
+])
+def test_unavailable_restaurant_never_falls_through(web, message, fragment):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures[message] = {"action": "add", "dish": "D1003"}
+    _, events = turn(client, headers, "unavailable-restaurant", text=message)
+    assert not payloads(events, "error")
+    assert fragment in " ".join(e["text"] for e in payloads(events, "text_delta")).lower()
+    assert not any(e["dishes"] for e in payloads(events, "recommendations"))
+    assert client.get("/api/cart").json()["items"] == []
+
+
+def test_ordinal_outside_previous_results_cannot_add():
+    assert evidence("add the fourth one", ["D0021"])["action"] == "clarify"
+    assert evidence("add the first one", [])["action"] == "clarify"
+
+
+def test_expired_list_cannot_authorize_ordinal_selection(web, clock):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures.update({"Find D1003": {"action": "search"}, "Add the first": {"action": "add", "dish": "D1003"}})
+    turn(client, headers, "first-lookup", text="Find D1003")
+    clock.seconds += 180
+    _, reply = turn(client, headers, "expired-reference", text="Add the first")
+    assert not payloads(reply, "tool_started")
+    assert not client.get("/api/cart").json()["items"]
+
+
+def test_portioned_lookups_and_prefixed_hinglish():
+    lookup = parse("Could you find four servings of D0461?", "view_cart")
+    assert (lookup.action, lookup.dish, lookup.quantity) == ("search", "D0461", 4)
+    assert parse("May I see D0413?", "add").dish == "D0413"
+    correction = parse("Haan, lekin sirf teen hi rakhna", "add", dish="D9999")
+    assert (correction.action, correction.quantity, correction.dish) == ("set_quantity", 3, None)
+    assert not evidence("Haan lekin bas teen hi rakho or four", []).get("quantity")
+
+
+@pytest.mark.parametrize("elapsed", [5, 181])
+def test_recovery_is_read_only_and_expires(web, clock, elapsed):
+    client, adapter = web
+    headers = signup(client, allergens=["soy"])
+    message = "Check D0251 for two"
+    adapter.fixtures[message] = {"action": "search", "dish": "D0251"}
+    _, events = turn(client, headers, "cannot-eat", text=message)
+    assert not payloads(events, "recommendations")[0]["dishes"]
+    clock.seconds += elapsed
+    adapter.fixtures["Yes"] = {"action": "clarify"}
+    _, follow = turn(client, headers, "retry-offer", text="Yes")
+    if elapsed < 180:
+        options = payloads(follow, "recommendations")[0]["dishes"]
+        assert options and all(d["quantity"] == 2 and "soy" not in d["allergens"] for d in options)
+        assert len(adapter.messages) == 1
+    else:
+        assert not payloads(follow, "tool_started")
+    assert not client.get("/api/cart").json()["items"]
+    assert not client.get("/api/orders").json()

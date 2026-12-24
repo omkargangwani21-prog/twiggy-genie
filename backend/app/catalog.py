@@ -192,6 +192,14 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
         raise CommerceError("WRONG_CITY", "The requested city differs from your delivery city.",
                             "Confirm the new destination in preferences before searching there.")
     venues_query = select(restaurants).where(restaurants.c.city == profile["city"], restaurants.c.is_open.is_(True))
+    if args.restaurant_id:
+        venue = get_restaurant(connection, args.restaurant_id)
+        if venue["city"] != profile["city"]:
+            raise CommerceError("WRONG_CITY", "This restaurant is outside your delivery city.",
+                                "Choose another restaurant or change your destination.")
+        if not venue["is_open"]:
+            raise CommerceError("RESTAURANT_CLOSED", "This restaurant is closed.", "Choose an open restaurant.")
+        venues_query = venues_query.where(restaurants.c.id == args.restaurant_id)
     if args.cuisine:
         venues_query = venues_query.where(restaurants.c.cuisine.icontains(args.cuisine, autoescape=True))
     venues = {row["id"]: row for row in connection.execute(venues_query).mappings()}

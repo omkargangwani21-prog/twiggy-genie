@@ -38,7 +38,7 @@ TOOLS = MappingProxyType({
     "get_menu": Tool(c.Menu, c.MenuPage, "get_menu",
                      "Read original dish IDs, prices, listed allergens, eligibility and estimated delivery.", True),
     "find_dishes": Tool(c.FindDishes, c.Recommendations, "find_dishes",
-                        "Find matching dishes within the active restrictions and requested portions.", True),
+                        "Find eligible dishes for the requested portions. Supply restaurant_id to restrict results to one open venue.", True),
     "add_to_cart": Tool(c.Add, c.Cart, "add_to_cart",
                         "Add eligible portions. Reuse the same request_id and arguments when retrying an uncertain write."),
     "view_cart": Tool(c.Empty, c.Cart, "view_cart", "Read your current cart, exact total and version.", True),

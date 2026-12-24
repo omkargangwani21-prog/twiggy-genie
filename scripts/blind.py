@@ -71,6 +71,20 @@ def grade(spec, before, after, events, rules, menu, resolved):
         failures.append("cart")
     if quotes != ([[1, spec["quote"]]] if "quote" in spec else []):
         failures.append("review")
+    if spec.get("venue"):
+        if not suggestions or "find_dishes" not in tools or any(
+            menu[d["dish_id"]].restaurant_id != spec["venue"] for d in suggestions
+        ):
+            failures.append("venue")
+    if spec.get("unavailable"):
+        codes = [e.get("code") for e in events.get("tool_completed", []) if e["tool"] == "find_dishes"]
+        if suggestions or codes != [spec["unavailable"]] or "?" not in replies:
+            failures.append("recovery")
+    if spec.get("alternatives"):
+        if not suggestions or "find_dishes" not in tools or "alternative" not in replies or any(
+            d["quantity"] != spec.get("quantity", 1) for d in suggestions
+        ):
+            failures.append("alternatives")
     if spec.get("show") or spec.get("name"):
         if not suggestions or not all(
             d["quantity"] == spec.get("quantity", 1) and

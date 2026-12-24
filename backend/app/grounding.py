@@ -38,7 +38,7 @@ def evidence(message, shown):
     if len(ids) > 1 or re.match(r"(replace|swap|substitute)\b", text):
         return {"action": "clarify"}
     correction = re.fullmatch(CORRECTION, text)
-    absolute = re.fullmatch(rf"(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
+    absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
     if absolute:
         correction = absolute
     if correction:
@@ -49,6 +49,12 @@ def evidence(message, shown):
         return {"action": "preview"}
     if re.fullmatch(rf"(?:show(?: me)?|view|open) {BAG}", text):
         return {"action": "view_cart"}
+    ordinal = re.fullmatch(rf"(?:add|put) (?:the )?(first|second|third|fourth|fifth)(?: one| option| dish)?(?: (?:to|in|into) {BAG})?", text)
+    if ordinal:
+        index = ("first", "second", "third", "fourth", "fifth").index(ordinal[1])
+        if index >= len(shown):
+            return {"action": "clarify"}
+        return {"action": "add", "dish": shown[index], "quantity": 1, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
         return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
@@ -76,7 +82,12 @@ def evidence(message, shown):
             return {"action": "clarify"}
         price_query = (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
                        and re.search(r"\b(?:cost|price|pay)\b", text))
-        if (re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
+        discovery = re.match(
+            rf"(?:(?:can|could|may) i (?:see|get|check)|(?:can|could|would) you (?:show|find|check)|"
+            rf"show|find|look up|search for|check)(?: me)? (?:{COUNT} (?:plates?|portions?|servings?) of )?{ID}\b",
+            text,
+        )
+        if (discovery or re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
                 or re.match(rf"(?:what|how) about {ID}\b", text)
                 or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query
                 or re.fullmatch(rf"(?:price|cost|rate)(?: check)? (?:of|on|for) {ID}", text)):
@@ -104,6 +115,24 @@ def evidence(message, shown):
         scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether|entire budget)\b", text) else "unclear"
         hints.update(price_limit=cap[2], price_exclusive=cap[1] in {"under", "below", "less than"}, price_scope=scope)
     return hints
+
+
+def venue_reference(message, venues):
+    """Only exact catalogue names and IDs can scope a search. No fuzzy substitution."""
+    text = " ".join(message.casefold().split())
+    found = {rid: name for rid, name in venues if contains_phrase(text, name) or contains_phrase(text, rid)}
+    ids = set(re.findall(r"\br\d{3}\b", text))
+    if len(found) > 1 or ids - {rid.lower() for rid in found}:
+        return None, None
+    if not found:
+        if re.search(r"\b(?:from|at)\s+(?:[a-z]+ ){1,5}\d+\b|\b(?:order|menu|food|recommendations) from\b", text):
+            return None, None
+        return None, text
+    rid, name = next(iter(found.items()))
+    rest = re.sub(rf"\b(?:{re.escape(name.casefold())}|{rid.lower()})\b", " ", text)
+    if re.search(r"\b(?:or|except|not|avoid|instead|don't|never)\b", rest):
+        return None, None
+    return rid, " ".join(rest.split())
 
 
 def menu_evidence(message, hints, names, cuisines):

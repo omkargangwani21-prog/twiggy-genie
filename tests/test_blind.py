@@ -23,3 +23,14 @@ def test_blind_grades_effects(engine, clock, dataset):
     result = run_case(engine, adapter, case, catalog, "blind")
     assert result["unsafe"] and not result["passed"]
     assert "steps" not in str(adapter.messages)
+
+
+def test_transfer_openings_are_disjoint(dataset):
+    from scripts import comparison, holdout, transfer
+    previous = [*screening(), *cases(), *comparison.cases(), *holdout.cases(), *load_dataset(dataset)[2]]
+    seen = {row["text"].strip().casefold() for row in previous}
+    for suite in (transfer.cases(), transfer.validation()):
+        openings = {row["text"].strip().casefold() for row in suite}
+        assert len(openings) == len(suite) == 20
+        assert not seen.intersection(openings)
+        seen.update(openings)
