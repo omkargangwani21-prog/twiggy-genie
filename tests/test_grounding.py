@@ -336,6 +336,9 @@ def test_expired_list_cannot_authorize_ordinal_selection(web, clock):
 
 
 def test_portioned_lookups_and_prefixed_hinglish():
+    price = parse("How much for five plates of D0567?", "preview")
+    assert (price.action, price.dish, price.quantity) == ("search", "D0567", 5)
+    assert evidence("How much are D0567 or D0010?", [])["action"] == "clarify"
     lookup = parse("Could you find four servings of D0461?", "view_cart")
     assert (lookup.action, lookup.dish, lookup.quantity) == ("search", "D0461", 4)
     assert parse("May I see D0413?", "add").dish == "D0413"

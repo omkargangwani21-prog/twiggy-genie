@@ -70,3 +70,27 @@ def test_bootstrap_catalogue_is_explicit_and_idempotent(engine, dataset, monkeyp
     }
     assert not bootstrap.bootstrap_catalogue(engine)["seeded"]
     assert len(downloads) == 1 and not downloads[0].exists()
+
+
+@pytest.mark.parametrize("body", [{"status": "ready"}, {"status": "starting"}, "<html>Loading</html>"])
+def test_smoke_readiness_requires_application_json(body):
+    import asyncio
+    import httpx2
+    from scripts.mcp_smoke import check_ready
+
+    calls = []
+
+    def reply(request):
+        calls.append((request.method, request.url.path))
+        return httpx2.Response(200, json=body) if isinstance(body, dict) else httpx2.Response(200, text=body)
+
+    async def run():
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(reply)) as client:
+            await check_ready(client, "https://twiggy.example")
+
+    if body == {"status": "ready"}:
+        asyncio.run(run())
+    else:
+        with pytest.raises(ValueError):
+            asyncio.run(run())
+    assert calls == [("GET", "/readyz")]

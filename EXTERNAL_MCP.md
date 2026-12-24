@@ -4,7 +4,13 @@ The signed-in Round 2 brief confirms that `POST /api/eval/token` accepts a JSON 
 
 Twiggy Genie supports independent assistants over Streamable HTTP at `/mcp`. The application uses the same commerce service for MCP and Genie. An evaluator can order with inference off. The official 40-profile AI evaluation is a separate milestone.
 
-The saved participant contract and official catalogue README are the basis of this matrix. The [participant dashboard](https://indiaaiopen.acciojob.com/aiopen/) served registration in the available session, so obtain the signed-in problem statement or a copy of its contract before asserting exact evaluator compatibility. The handoff records 31 January as the required availability date.
+The signed-in brief and official catalogue README inform this matrix. The supplemental `find_dishes` tool accepts an optional `restaurant_id` on builds containing the venue filter. Check `tools/list` first. A closed venue or one outside the user's city produces an explicit rejection. No eligible result at a requested venue leaves the cart unchanged.
+
+### First connection
+
+The interactive `python -m scripts.mcp_smoke <origin>` client makes one readiness GET with a 90-second client timeout and checks the exact JSON before its order tests. It performs simulated writes. For an unprimed evaluator measurement instead run `python -m scripts.mcp_availability <origin> --report reports/new-observation.json` after inactivity, without opening the app first. This sends the token POST first, records the response type and routing signals, and validates MCP initialization and the fresh cart on success. Neither tool runs periodically.
+
+On 24 December the public Free service returned an HTML 502 on a token retry after shutdown. A later readiness GET succeeded in 33.58 seconds and a subsequent token, initialize and cart check took 1.94 seconds in total. A successful interactive check does not establish automatic evaluator readiness. No organizer timeout or retry guarantee was found.
 
 | Requirement | Contract and verification |
 |---|---|

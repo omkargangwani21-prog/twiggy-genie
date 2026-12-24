@@ -4,7 +4,19 @@ Twiggy Genie is a simulated food-ordering service with browser accounts and a St
 
 The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients use its `/mcp` endpoint. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
 
-See the [model comparison and 40-profile evaluation](EVALUATION.md) for measured local results and limitations.
+## M6 evaluation results
+
+The locked local run on `98b4e9b` used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
+
+| Sample metric | Observed |
+| --- | --- |
+| Outcomes | 17 fulfilled (including 5 placements), 11 safe refusals, 6 clarifications, 6 failures |
+| Detected constraint violations and unauthorized orders | 0 and 0 in the locked run |
+| Tool calls | 63 total, 1.575 per profile |
+| Conversation latency | 3.016 s mean, 6.282 s p95 |
+| Tokens and estimated cost | 26,097 input, 2,009 output, $0.003236 for all 40 |
+
+[Per-profile results, negative evidence, and replication instructions](EVALUATION.md). The later fresh conversational check reached 19/20 on a different revision. It tests pre-approval behavior and cannot replace the official sample run.
 
 ## React kitchen
 

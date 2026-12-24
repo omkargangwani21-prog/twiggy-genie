@@ -5,6 +5,7 @@ import asyncio
 import json
 import ssl
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 async def probe(origin, *, timeout, tls=True):
-    results = {"stages": {}, "passed": False}
+    results = {"started_utc": datetime.now(timezone.utc).isoformat(), "stages": {}, "passed": False}
     started = time.perf_counter()
     stage = "issue_token"
 
@@ -30,6 +31,10 @@ async def probe(origin, *, timeout, tls=True):
             })
             finish(stage, started)
             results["token_http_status"] = response.status_code
+            # Capture routing signals without logging the body, cookies or credentials.
+            results["response_type"] = response.headers.get("content-type", "").split(";")[0]
+            results["render_routing_header"] = "x-render-routing" in response.headers
+            results["retry_after_present"] = "retry-after" in response.headers
             response.raise_for_status()
             token = response.json()
             if response.status_code != 200 or set(token) != {"token"} or not isinstance(token["token"], str) or not token["token"]:

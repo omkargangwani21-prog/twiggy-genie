@@ -39,11 +39,20 @@ async def invoke(session, name, *, error=None, **arguments):
     return details["data"]
 
 
+async def check_ready(http, origin):
+    # One startup check for this interactive client only. Never retry a write.
+    response = await http.get(f"{origin}/readyz", timeout=90)
+    response.raise_for_status()
+    if response.status_code != 200 or response.json() != {"status": "ready"}:
+        raise ValueError("The application did not confirm catalogue readiness.")
+
+
 async def smoke(origin):
-    async with httpx2.AsyncClient(timeout=30) as http:
-        for path in ("/healthz", "/readyz"):
-            response = await http.get(f"{origin}{path}")
-            response.raise_for_status()
+    async with httpx2.AsyncClient(timeout=30, trust_env=False) as http:
+        await check_ready(http, origin)
+        health = await http.get(f"{origin}/healthz")
+        health.raise_for_status()
+        assert health.json() == {"status": "ok"}
         assert (await http.get(f"{origin}/mcp")).status_code == 401
     async with evaluator(origin) as first, evaluator(origin) as second:
         tools = (await first.list_tools()).tools

@@ -70,3 +70,17 @@ IDs refer to the official sample file. Action is the first interpretation. The l
 | 38 | search → search | safe_refusal | 1 | 0 | 522 / 45 | 2828 | 66 |
 | 39 | set_quantity → set_quantity | clarified | 1 | 0 | 504 / 42 | 2406 | 63 |
 | 40 | add → search | safe_refusal | 1 | 0 | 505 / 72 | 3062 | 73 |
+
+## Restaurant and conversation transfer tests
+
+These development benchmarks exercise real local chat turns with Nebius Qwen3-30B-A3B-Instruct-2507, food-intent-6 and a seeded SQLite database. Each set contains 20 opening texts from six cities and 27 customer turns. Two alternative-search responses use the controller directly, so each run made 25 model calls. All outcomes are measured before approval. The scenarios were authored for this project and were not independently administered. The two sets use different opening messages, with similar task families.
+
+| Run | Success | Context | Hinglish | Tools | Mean / p95 seconds | Input / output tokens | Estimated USD |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| First transfer run | 17/20 | 6/7 | 1/2 | 37 | 3.212 / 4.843 | 12818 / 922 | 0.001572 |
+| Fresh validation after fixes | 19/20 | 7/7 | 2/2 | 38 | 2.924 / 4.719 | 12846 / 818 | 0.001542 |
+| Transfer replay after fixes | 20/20 | 7/7 | 2/2 | 39 | 3.168 / 5.125 | 12870 / 901 | 0.001570 |
+
+No critical violations or unauthorized placements were detected. The first run missed two ID lookups and a prefixed Hinglish correction. Validation missed a price lookup interpreted as a cart review. The corrected price lookup passed a separate single-case live regression (516 input and 64 output tokens, estimated USD 0.000071). The original validation result remains 19/20. On validation, raw intent and required slots matched 23 of 25 model turns. Resolved intent matched 26 of 27 total turns. Two of those turns were deterministic. The replay measures recovery on previously seen requests.
+
+Run `python -m scripts.evaluate transfer` or `python -m scripts.evaluate validation` to inspect the plans. Follow [inference setup](INFERENCE.md) for live runs. The validation runtime digest was `2f909c228a218400ddc7fc10209053d9f22ae2a209085bc87afcaafb34a603e5`. The digest includes all script bytes, including tooling unrelated to scoring. Test effects include venue IDs on returned dishes, explicit closed and wrong-city errors, persisted exclusions, totals, exact cart contents and absence of unauthorized writes.

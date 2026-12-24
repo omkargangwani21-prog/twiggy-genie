@@ -80,8 +80,9 @@ def evidence(message, shown):
         if re.match(r"(?:add|put|remove|delete|take out)\b", text):
             # A partial ID command could include alternatives, negation or another instruction.
             return {"action": "clarify"}
-        price_query = (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
-                       and re.search(r"\b(?:cost|price|pay)\b", text))
+        price_query = (re.match(r"how much (?:is|are|for|would|does|do)\b", text)
+                       or (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
+                           and re.search(r"\b(?:cost|price|pay)\b", text)))
         discovery = re.match(
             rf"(?:(?:can|could|may) i (?:see|get|check)|(?:can|could|would) you (?:show|find|check)|"
             rf"show|find|look up|search for|check)(?: me)? (?:{COUNT} (?:plates?|portions?|servings?) of )?{ID}\b",
