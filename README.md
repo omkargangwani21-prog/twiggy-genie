@@ -10,6 +10,10 @@ The Docker image builds the React frontend and serves it at `/` from FastAPI.
 Use the same HTTPS origin for the browser, API and event streams. Set
 `TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
 
+### Judge access
+
+Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a fresh email such as `review-unique@example.test` with a password of at least 12 characters. These are isolated simulated accounts. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
+
 For local browser tests, activate the Python virtual environment and set
 `TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with
 `npm ci` in `frontend`, then run `npm test` from that directory. Playwright
@@ -115,3 +119,11 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 - Both runs verified a responsive service. The earlier first evaluator POST after genuine idle returned HTTP 502, and we have no confirmed evaluator timing policy. The official intent evaluation is pending.
 
 See [architecture](ARCHITECTURE.md) for the transaction details.
+
+## AI usage log
+
+| Where AI was used | How the work was checked |
+|---|---|
+| ChatGPT/Codex assisted with architecture, implementation, documentation and troubleshooting. | The release was checked with backend tests, browser automation, independent MCP clients and a clean setup. |
+| Groq Free GPT-OSS 20B and 120B were used in development to screen intent extraction. | Screening and blind development reports were tracked separately from the official evaluation. Catalogue queries, policy checks and approvals are enforced by application code. |
+| The live demo runs with inference off. Browser quick commands use deterministic parsing. | The hosted checkout test confirmed zero orders before explicit approval and one after it. |
