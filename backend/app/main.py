@@ -24,7 +24,7 @@ from backend.app.identity import ISSUE_WINDOW, CatalogUnavailable, EvalRateLimit
 from backend.app.inference import InferenceGate
 from backend.app.mcp_api import make_mcp_service
 from backend.app.groq import GroqAdapter, configured_adapter as groq_adapter
-from backend.app.nebius import configured_adapter as nebius_adapter
+from backend.app.nebius import NebiusAdapter, configured_adapter as nebius_adapter
 from backend.app.web_routes import router as web_router
 from backend.app.web_tables import web_sessions
 
@@ -61,6 +61,8 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     @asynccontextmanager
     async def lifespan(current_app):
         try:
+            if owns_engine and isinstance(intent_adapter, NebiusAdapter):
+                intent_adapter.initialize_production_ledger(engine, commerce.now())
             async with mcp_server.session_manager.run(), anyio.create_task_group() as jobs:
                 current_app.state.jobs = jobs
                 yield

@@ -35,10 +35,14 @@ class Review(BaseModel):
     charges_blocked: bool
     # Only a separately approved, credit-protected production window may outlive a batch.
     protected_until: int | None = None
+    paid_until: int | None = None
 
     def current(self, now, production):
         if now < self.checked_at or not self.account_verified:
             return False
+        if self.paid_until is not None:
+            return (production and not self.charges_blocked and self.protected_until is None
+                    and now + 60 < self.paid_until <= self.checked_at + 40 * 86400)
         if self.protected_until is None:
             return now - self.checked_at < 3600
         return (production and self.charges_blocked
@@ -47,14 +51,15 @@ class Review(BaseModel):
     def permits(self, now, production, purpose, totals, maximum, *, allow_charges=False):
         policy = self.limits
         valid = {"production"} if production else {"development", "official", "comparison", "regression"}
-        if (not self.current(now, production) or (not self.charges_blocked and not (allow_charges and not production))
+        paid = allow_charges and (not production or self.paid_until is not None)
+        if (not self.current(now, production) or (not self.charges_blocked and not paid)
                 or purpose not in valid or not set(totals) <= valid):
             return False
         spent = sum(totals.values())
         partition = policy.partition(production)
         other = policy.ceiling - partition
         # Ring-fence the full unspent sibling partition, even if it is offline.
-        if self.other_settled > other or (not allow_charges or production) and self.balance < policy.opening - spent - self.other_settled:
+        if self.other_settled > other or (not paid and self.balance < policy.opening - spent - self.other_settled):
             return False
         return (spent + maximum <= partition
                 and totals.get(purpose, 0) + maximum <= getattr(policy, purpose))

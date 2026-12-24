@@ -225,6 +225,30 @@ def test_paid_development_is_opt_in_and_bounded(provider, engine, clock):
         gate.reserve(owner, "over-cap", 8192)
 
 
+def test_paid_production_is_explicit_and_restart_safe(provider, clock, engine):
+    from backend.app.db import transaction
+    base = provider[-1]
+    end = clock() + 38 * 86400
+    review = base.review.model_copy(update={"paid_until": end, "charges_blocked": False})
+    config = base.model_copy(update={"account_id": "nebius-production", "paid_production": True,
+                                     "review": review, "no_overage": False, "credit_expires": None,
+                                     "pricing_expires": end})
+    adapter = NebiusAdapter(config, SecretStr("fixture-only"))
+    adapter.initialize_production_ledger(engine, clock())
+    row = next(r for r in rows(engine, inference_accounts) if r["id"] == adapter.account_id)
+    assert adapter.verified(row, clock() + 86400, "normal")
+    assert not adapter.verified(row, end - 60, "normal")
+    assert not adapter.verified(row, clock(), "screening")
+    assert not review.permits(clock(), True, "production", {}, 1)
+    assert review.permits(clock(), True, "production", {}, 400000, allow_charges=True)
+    assert not review.permits(clock(), True, "production", {"production": 400000}, 1, allow_charges=True)
+    with transaction(engine, write=True) as connection:
+        connection.execute(inference_accounts.update().where(
+            inference_accounts.c.id == adapter.account_id).values(enabled=False))
+    adapter.initialize_production_ledger(engine, clock())
+    assert not next(r for r in rows(engine, inference_accounts) if r["id"] == adapter.account_id)["enabled"]
+
+
 def test_long_window_only_for_protected_production(provider, clock, engine):
     config = provider[-1]
     end = clock() + 38 * 86400

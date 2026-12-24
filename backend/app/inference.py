@@ -79,7 +79,8 @@ class InferenceGate:
         self.purpose = None
         self.intent_observer = None
     def billing_enabled(self, account):
-        return account["no_overage"] or getattr(self.adapter, "allows_paid_development", False)
+        return (account["no_overage"] or getattr(self.adapter, "allows_paid_development", False)
+                or getattr(self.adapter, "allows_paid_production", False))
 
     def available(self):
         """Advisory UI check. The locked reservation remains mandatory for every call."""
@@ -140,7 +141,8 @@ class InferenceGate:
                 by_purpose = dict(connection.execute(select(ledger.c.purpose, func.sum(spend)).where(
                     ledger.c.account_id == account["id"],
                 ).group_by(ledger.c.purpose)).all())
-                if not adapter.config.review.permits(now, production, purpose, by_purpose, maximum, allow_charges=getattr(adapter, "allows_paid_development", False)):
+                if not adapter.config.review.permits(now, production, purpose, by_purpose, maximum,
+                                                     allow_charges=not account["no_overage"]):
                     raise InferenceUnavailable("Spending allocation or dashboard review requires attention.")
             recent_attempts = connection.scalar(select(func.count()).select_from(ledger).where(
                 ledger.c.account_id == account["id"], ledger.c.user_id == owner, ledger.c.created_at > now - 60,

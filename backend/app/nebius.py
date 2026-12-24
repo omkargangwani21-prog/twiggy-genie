@@ -28,6 +28,7 @@ class VerifiedModel(BaseModel):
     pricing_expires: int
     no_overage: bool
     paid_development: bool = False
+    paid_production: bool = False
     completion_includes_reasoning: Literal[True]
     shared_endpoint: Literal[True]
     user_confirmed: Literal[True]
@@ -43,12 +44,14 @@ class NebiusAdapter:
         self.config, self._key, self._transport = config, key, transport
         self.account_id, self.model, self.rate_version = config.account_id, config.model, config.rate_version
         self.allows_paid_development = (config.account_id == "nebius-dev" and config.paid_development and not config.no_overage)
+        self.allows_paid_production = (config.account_id == "nebius-production" and config.paid_production
+                                       and not config.paid_development and not config.no_overage)
 
     def verified(self, account, now, bucket):
         config = self.config
         dev = self.account_id == "nebius-dev"
-        paid = self.allows_paid_development and not account["no_overage"] and config.paid_development and not config.no_overage
-        credit = not config.paid_development and config.no_overage and account["no_overage"] and config.credit_expires is not None and config.credit_expires > now + 60
+        paid = (self.allows_paid_development or self.allows_paid_production) and not account["no_overage"]
+        credit = not config.paid_production and not config.paid_development and config.no_overage and account["no_overage"] and config.credit_expires is not None and config.credit_expires > now + 60
         return (
             min(config.pricing_expires, account["verified_until"]) > now + 60
             and account["input_micro_per_million"] == config.input_micro_per_million
@@ -57,6 +60,11 @@ class NebiusAdapter:
             and config.review is not None
             and account["lifetime_limit_micro"] <= config.review.limits.partition(not dev)
             and config.review.current(now, not dev)
+            and (not config.paid_production or (
+                self.allows_paid_production and config.review.paid_until is not None
+                and config.review.paid_until <= min(config.pricing_expires, account["verified_until"])
+                and config.review.limits.production <= 14_000_000
+            ))
             and (config.review.protected_until is None or (
                 credit and not dev and config.review.protected_until <= min(
                     config.pricing_expires, config.credit_expires, account["verified_until"]
@@ -68,6 +76,24 @@ class NebiusAdapter:
 
     def input_token_upper_bound(self, payload):
         return self.config.input_cap
+
+    def initialize_production_ledger(self, engine, now):
+        """Create the initial row once. Restart must preserve spending and emergency stops."""
+        from backend.app.db import transaction, upsert
+        from backend.app.web_tables import inference_accounts as accounts
+
+        if not self.allows_paid_production or self.config.review is None:
+            return
+        config = self.config
+        row = dict(id=self.account_id, mode="live", model=self.model, rate_version=self.rate_version,
+                   input_micro_per_million=config.input_micro_per_million,
+                   output_micro_per_million=config.output_micro_per_million, extra_micro=0,
+                   lifetime_limit_micro=config.review.limits.production, screening_limit_micro=0,
+                   verified_until=config.review.paid_until, enabled=True, no_overage=False)
+        if self.verified(row, now, "normal"):
+            with transaction(engine, write=True) as connection:
+                connection.execute(upsert(connection, accounts).values(**row).on_conflict_do_nothing(
+                    index_elements=[accounts.c.id]))
 
     async def extract(self, payload, max_output_tokens):
         data = json.loads(payload)
