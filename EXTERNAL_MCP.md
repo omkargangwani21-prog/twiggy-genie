@@ -1,5 +1,7 @@
 # External MCP readiness
 
+On 24 December 2026, the public HTTPS run on Render revision `6ee73ee` passed 18/18 scenarios using the Python SDK and raw JSON-RPC. Across 119 tool calls, 23 expected rejections were observed, with zero detected policy violations and a tool latency p95 of 1.34 seconds. The same evaluator token and receipt survived deployment. This was a warm run. The earlier 34.92-second cold probe measured `98b4e9b`.
+
 The signed-in Round 2 brief confirms that `POST /api/eval/token` accepts a JSON profile with `diet` (`veg`, `jain`, `eggetarian`, or `nonveg`), `allergens`, `city` and a rupee `budget`. Each request creates a fresh user and returns `{"token":"…"}` for bearer authentication on `/mcp`. It lists the eight mandatory tools covered below and requires an unexpired preview confirmation for placement. The inspected brief did not specify a first-request timeout. Keep hosted cold-start measurements provisional until the timeout is available. See the [entrant dashboard](https://indiaaiopen.acciojob.com/aiopen/).
 
 Twiggy Genie supports independent assistants over Streamable HTTP at `/mcp`. The application uses the same commerce service for MCP and Genie. An evaluator can order with inference off. The official 40-profile AI evaluation is a separate milestone.
