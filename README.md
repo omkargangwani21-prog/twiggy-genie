@@ -6,6 +6,8 @@ The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser an
 
 ## Release evidence · 25 December 2026
 
+- The contextual recommendation revision passed 166 local SQLite tests, seven Chrome flows and 18 HTTPS MCP scenarios on a fresh local PostgreSQL deployment. Four focused PostgreSQL regressions also passed. A backup restored 120 restaurants, 3,000 dishes and ten simulated orders. A controlled speech fixture covers editor behavior only. Browser speech quality is device-dependent.
+
 - Local release checks on `936e733` passed 162 SQLite tests, four gateway tests, TypeScript, Vite and six Chrome scenarios with test adapters or manual mode. The backend suite includes simulated evaluation fixtures.
 - Render `936e733` serves the browser and API with persistent Neon PostgreSQL. The same bearer and receipt survived deployment. A hosted mobile Chrome test with Qwen verified the quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
 - Cloudflare Worker `e167ac00` and Render `936e733` passed 18/18 [external scenarios](EXTERNAL_MCP.md) with separate web and MCP origins. On the previous Render revision, one first token POST took 40.22 seconds after 970 seconds of inactivity. Earlier requests failed. The organizer timeout, retries and redirect policy remain unknown.
@@ -34,6 +36,15 @@ Use the same HTTPS origin for the browser, API and event streams. Set
 ### Ordering from history
 
 On `936e733`, **Show my last order** rechecks the most recent non-cancelled receipt, preserving portions for a single dish and asking which item to check for a mixed order. After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
+
+### Try a contextual request
+
+- **Suggest for now** or **Abhi kya khau?** ranks eligible dishes by meal time in India, then delivery time. This is a time-of-day preference. The catalogue supplies the open flag. No weather or live opening-hours feed is used.
+- **Cheaper than my usual** uses the last receipt price per portion of your most frequently ordered dish. It excludes that dish family. **Something different from my usual** skips the family without imposing a price comparison. Cancelled receipts do not count.
+- Try **Show me the menu from Desi Darbar** in Pune to see matching eligible venues before choosing. When a listing cannot be found at a requested venue, **try elsewhere** searches by dish name after an explicit offer.
+- On supported browsers the microphone button starts editable dictation. Browser recognition may process audio online. Check the text before pressing Send. Typing, cancelling or changing modes discards late results. Typed entry remains available if recognition fails.
+
+The personalized shortcuts use server-side lookups and MCP. They do not require a model decision, change the bag or grant approval.
 
 ### Judge access
 

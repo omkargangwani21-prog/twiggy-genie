@@ -256,6 +256,57 @@ test("quick commands complete an approved mobile checkout with inference off", a
   await expect(p.getByText(/from your past orders/)).toHaveCount(2);
   await expect(button(p, "Bag · 0")).toBeVisible();
   await expect(updates).toContainText("ACCEPTED", {timeout: 17000});
+  await click(p, "Cheaper than my usual");
+  await expect(p.getByText(/Looking below ₹228.00 per portion/)).toBeVisible();
+  await ready(p);
+  await expect(button(p, "Bag · 0")).toBeVisible();
   await click(p, "Use menu search");
   await expect(p.getByLabel("Search dishes")).toBeFocused();
 });
+
+test("time suggestions and controlled dictation preserve user control", async ({page: p}) => {
+  // Fixture exercises the editor boundary. It cannot certify microphone recognition.
+  await p.addInitScript(() => {
+    class SpeechFixture {
+      start() { Object.assign(window, { activeSpeech: this }); }
+      abort() {}
+    }
+    Object.assign(window, { SpeechRecognition: SpeechFixture });
+  });
+  await signup(p, "voice-control");
+  await click(p, "Suggest for now");
+  await expect(p.getByText(/time in India/)).toBeVisible();
+  await ready(p);
+  const input = p.getByLabel("Ask Genie");
+  const dictate = () => click(p, "Dictate an editable message");
+  const finish = () => p.evaluate(() => {
+    const mic = (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech;
+    mic.onresult({results: [[{transcript:"Paneer"}]]});
+    mic.onend();
+  });
+  await input.fill("Show");
+  await dictate();
+  await finish();
+  await expect(input).toHaveValue("Show Paneer");
+  await expect(p.getByText("You · Show Paneer")).toHaveCount(0);
+  await dictate();
+  await input.fill("Manual edit");
+  await finish();
+  await expect(input).toHaveValue("Manual edit");
+  await dictate();
+  await click(p, "Stop dictation");
+  await finish();
+  await expect(input).toHaveValue("Manual edit");
+  await dictate();
+  await p.evaluate(() => (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech.onerror());
+  await expect(p.getByText("Voice unavailable. Please type.")).toBeVisible();
+  await expect(input).toHaveValue("Manual edit");
+  await ask(p, "Kadai Paneer please");
+  await expect(button(p, "Bag · 0")).toBeVisible();
+});
+
+type SpeechRecognitionFixture = {
+  onresult: (value: {results: {transcript: string}[][]}) => void;
+  onerror: () => void;
+  onend: () => void;
+};

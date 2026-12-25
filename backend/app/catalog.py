@@ -187,6 +187,16 @@ def read_menu(connection, profile, address, args: Menu) -> MenuPage:
     )
 
 
+# Ranking preferences only. The catalogue has no time-specific opening hours.
+MEAL_CUISINES = {
+    "breakfast": {"South Indian", "Healthy"},
+    "lunch": {"North Indian", "Biryani", "Healthy"},
+    "snack": {"Street Food", "Desserts"},
+    "dinner": {"North Indian", "Chinese", "Seafood", "Biryani"},
+    "late": {"Street Food", "South Indian"},
+}
+
+
 def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, cart_lines) -> Recommendations:
     if args.city is not None and args.city != profile["city"]:
         raise CommerceError("WRONG_CITY", "The requested city differs from your delivery city.",
@@ -212,6 +222,8 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
     matches, budget_gaps, eta_gaps = [], [], []
     term = (args.query or "").strip()
     for dish in connection.execute(dish_query).mappings():
+        if args.exclude_name and contains_phrase(dish["name"], args.exclude_name):
+            continue
         if term and term.casefold() != dish["id"].casefold() and not contains_phrase(dish["name"], term):
             continue
         venue = venues[dish["restaurant_id"]]
@@ -229,7 +241,8 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
             eta_gaps.append(eta - eta_cap)
         if fits_budget and fits_eta:
             exact = term.casefold() not in {dish["name"].casefold(), dish["id"].casefold()}
-            matches.append(((exact, eta, total, -dish["rating"], dish["id"]), dish, venue, line_total))
+            fallback = bool(args.meal and venue["cuisine"] not in MEAL_CUISINES[args.meal])
+            matches.append((((exact, fallback), eta, total, -dish["rating"], dish["id"]), dish, venue, line_total))
     matches.sort(key=lambda match: match[0])
     gap, closest_total = min(budget_gaps, default=(None, None)) if not matches else (None, None)
     return Recommendations(

@@ -219,6 +219,20 @@ def test_recovery_preserves_dish_without_adding(web):
     assert not client.get("/api/cart").json()["items"]
 
 
+def test_venue_recovery_searches_by_family_not_listing_id(web):
+    client, adapter = web
+    headers = signup(client)
+    message = "Look up D1003 from Desi Darbar 11"
+    adapter.fixtures[message] = {"action": "add", "dish": "D1003"}
+    _, first = turn(client, headers, "wrong-listing", text=message)
+    reply = payloads(first, "text_delta")[-1]["text"]
+    assert "Kadai Paneer" in reply and "try elsewhere" in reply
+    _, second = turn(client, headers, "find-family", text="Try elsewhere")
+    options = payloads(second, "recommendations")[0]["dishes"]
+    assert options and all("Kadai Paneer" in d["name"] for d in options)
+    assert not client.get("/api/cart").json()["items"]
+
+
 def test_followup_preserves_portions_and_requires_one_selection():
     shown = ["D8321", "D8322"]
     assert evidence("Put the second dish in my bag", shown, 4)["quantity"] == 4
@@ -227,6 +241,41 @@ def test_followup_preserves_portions_and_requires_one_selection():
     assert evidence("doosra wala add kar do", shown, 4)["dish"] == shown[1]
     assert evidence("pehla option add kar do", [], 4)["action"] == "clarify"
     assert evidence("sirf chaar plates rakho", [])["quantity"] == 4
+
+
+def test_partial_venue_requires_choice_and_skips_closed_locations(web):
+    client, adapter = web
+    headers = signup(client)
+    _, events = turn(client, headers, "venue-choice", text="Show me the menu from Desi Darbar")
+    reply = payloads(events, "text_delta")[0]["text"]
+    assert "Desi Darbar 11" in reply and "Desi Darbar 65" not in reply
+    assert [x["tool"] for x in payloads(events, "tool_started")] == ["search_restaurants"]
+    assert not client.get("/api/cart").json()["items"]
+    assert not adapter.messages
+
+
+def test_personalized_search_needs_history(web):
+    client, adapter = web
+    headers = signup(client)
+    _, events = turn(client, headers, "no-receipt", text="Cheaper than my usual")
+    assert "non-cancelled" in payloads(events, "text_delta")[0]["text"]
+    assert not payloads(events, "tool_started") and not adapter.messages
+
+
+def test_meal_ranking_uses_indian_time_and_eligible_dishes(web, clock):
+    from backend.app.agent import meal_now
+    from datetime import datetime, timezone
+    client, adapter = web
+    midnight = int(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
+    assert [meal_now(midnight + h * 3600) for h in (0, 6, 10, 14, 18)] == [
+        "breakfast", "lunch", "snack", "dinner", "late"]
+    clock.seconds = midnight
+    headers = signup(client)
+    _, events = turn(client, headers, "morning", text="Abhi kya khau?")
+    dishes = payloads(events, "recommendations")[0]["dishes"]
+    assert "breakfast" in payloads(events, "text_delta")[0]["text"]
+    assert dishes and all(d["eligible"] and d["veg_type"] == "veg" for d in dishes)
+    assert not adapter.messages and not client.get("/api/cart").json()["items"]
 
 
 def test_history_read_is_private_and_rechecks_rules(web, engine):
@@ -245,6 +294,13 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     _, recent = turn(client, headers, "recent", text="Pichla order dikhao")
     assert payloads(recent, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
     assert not client.get("/api/cart").json()["items"]
+    _, cheaper = turn(client, headers, "lower", text="Usual se sasta")
+    alternatives = payloads(cheaper, "recommendations")[0]["dishes"]
+    assert alternatives and all(item["price"] < 228 and "Kadai Paneer" not in item["name"] for item in alternatives)
+    assert "228.00" in payloads(cheaper, "text_delta")[0]["text"]
+    _, different = turn(client, headers, "fresh", text="Something different from my usual")
+    options = payloads(different, "recommendations")[0]["dishes"]
+    assert options and all("Kadai Paneer" not in item["name"] for item in options)
     turn(client, headers, "e", text="no milk")
     _, events = turn(client, headers, "f", text="What do I usually order?")
     assert not payloads(events, "recommendations")[0]["dishes"]

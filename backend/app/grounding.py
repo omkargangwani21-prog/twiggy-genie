@@ -134,6 +134,17 @@ def evidence(message, shown, shown_quantity=1):
     return hints
 
 
+def partial_venue(message, venues):
+    """Recognize incomplete venue names in discovery requests, never substitute a venue."""
+    match = re.fullmatch(
+        r"(?:show (?:me )?(?:the )?(?:menu|options)|menu|food|recommendations|order) (?:from|at) ([a-z][a-z -]{2,60})[?.!]*",
+        " ".join(message.casefold().split()),
+    )
+    if match and any(contains_phrase(name, match[1]) for _, name in venues):
+        return match[1]
+    return None
+
+
 def venue_reference(message, venues):
     """Only exact catalogue names and IDs can scope a search. No fuzzy substitution."""
     text = " ".join(message.casefold().split())

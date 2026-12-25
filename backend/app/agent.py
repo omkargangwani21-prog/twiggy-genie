@@ -1,7 +1,7 @@
 import re
 import time
 from functools import cached_property
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import anyio
@@ -12,9 +12,9 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import evidence, menu_evidence, resolve, venue_reference
+from backend.app.grounding import evidence, menu_evidence, resolve, venue_reference, partial_venue
 from backend.app.inference import InferenceUnavailable
-from backend.app.turns import frequent_dish, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
+from backend.app.turns import frequent_dish, usual_line, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
 
 EXPLICIT_COMMANDS = {
@@ -25,6 +25,14 @@ EXPLICIT_COMMANDS = {
     "replace": r"(?:please\s+)?(?:replace|swap|substitute)\b",
     "preview": r"(?:please\s+)?(?:preview|checkout|review|place (?:my|the) order|show (?:me )?(?:the )?total)\b",
 }
+
+
+def meal_now(timestamp):
+    hour = datetime.fromtimestamp(timestamp, timezone(timedelta(hours=5, minutes=30))).hour
+    for start, end, label in ((5, 11, "breakfast"), (11, 15, "lunch"), (15, 18, "snack"), (18, 23, "dinner")):
+        if start <= hour < end:
+            return label
+    return "late"
 
 
 def _portions(text, action, proposed):
@@ -87,12 +95,13 @@ class AgentWorker:
         from backend.app.db import dishes, restaurants
 
         with self.engine.connect() as conn:
-            names = {name.split(" (")[0].casefold() for name in conn.scalars(select(dishes.c.name).distinct())}
+            by_id = dict(conn.execute(select(dishes.c.id, dishes.c.name)).all())
+            names = {name.split(" (")[0].casefold() for name in by_id.values()}
             cuisines = {s.casefold() for s in conn.scalars(select(restaurants.c.cuisine).distinct())}
             venues = conn.execute(select(restaurants.c.id, restaurants.c.name)).all()
         # A two-word trailing phrase can identify a regional variant without its prefix.
         names.update({" ".join(name.split()[-2:]) for name in names if len(name.split()) >= 3})
-        return names, cuisines, venues
+        return names, cuisines, venues, by_id
 
     async def event(self, job, kind, payload):
         await run_in_threadpool(add_event, self.engine, job.turn_id, kind, payload)
@@ -162,14 +171,44 @@ class AgentWorker:
         explicit = hints = evidence(message, state["shown"], shown_quantity)
         restaurant_id = None
         query = message
-        if accept_search:
+        preference = {}
+        partial = None
+        phrase = message.casefold().rstrip("?.!")
+        now_pick = phrase in {"suggest for now", "what should i eat now", "abhi kya khau"}
+        cheaper = phrase in {"cheaper than my usual", "something cheaper than my usual", "usual se sasta"}
+        different = phrase in {"something different from my usual", "try something different"}
+        if now_pick or cheaper or different:
+            hints = {"action": "search", "quantity": 1}
+            if now_pick:
+                meal = meal_now(self.now())
+                preference["meal"] = meal
+                label = "late-night snack" if meal == "late" else meal
+                await self.say(job, f"It's {label} time in India. I'll prioritize {label} options, then shorter delivery times.")
+            else:
+                usual = await run_in_threadpool(usual_line, self.engine, job.session.owner)
+                if not usual:
+                    await self.say(job, "I need a non-cancelled order to compare with. Try Suggest for now.")
+                    return
+                preference["exclude_name"] = usual.name.split(" (")[0]
+                if cheaper:
+                    if usual.unit_price_paise <= 0:
+                        await self.say(job, "Your usual had no charge. I can't find anything cheaper.")
+                        return
+                    preference["max_price"] = (usual.unit_price_paise - 1) / 100
+                    await self.say(job, f"Looking below ₹{usual.unit_price_paise / 100:.2f} per portion, "
+                                        f"your last price for {usual.name}. I'll skip that dish.")
+                else:
+                    await self.say(job, f"Skipping your usual {usual.name} and its portion variants this time.")
+        elif accept_search:
             hints = {"action": "search", "dish": offer["term"] if elsewhere else None, "quantity": offer["quantity"]}
             if elsewhere:
                 message = offer["term"]
         elif self.inference.enabled and not job.request.quick_command:
-            names, cuisines, venues = await run_in_threadpool(lambda: self.menu_terms)
+            names, cuisines, venues, _ = await run_in_threadpool(lambda: self.menu_terms)
             restaurant_id, query = venue_reference(message, venues)
-            if query is None:
+            if not restaurant_id:
+                partial = partial_venue(message, venues)
+            if query is None or partial:
                 hints = {"action": "clarify"}
             elif restaurant_id:
                 # A venue request is discovery only. Keep the name out of dish and cuisine matching.
@@ -208,7 +247,7 @@ class AgentWorker:
             history_request = True
             hints = {"action": "search", "dish": previous, "quantity": quantity}
         state["evidence"] = hints
-        if self.inference.enabled and not job.request.quick_command and not history_request and not accept_search:
+        if self.inference.enabled and not job.request.quick_command and not history_request and not accept_search and not preference and not partial:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
             if intent.action == "clarify" and query is not None and not restaurant_id:
                 # A partial catalogue match cannot settle an ambiguous instruction.
@@ -243,6 +282,15 @@ class AgentWorker:
             await self.say(job, "Please clarify the exclusion in preferences before choosing more food. "
                                 "The catalogue only provides listed allergens.")
             return None
+        if partial:
+            async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
+                choices = await self.tool(job, client, "search_restaurants", query=partial)
+            if isinstance(choices, Failure):
+                return choices.error.model_dump()
+            names = [f"{v.name} ({v.restaurant_id})" for v in choices.restaurants if contains_phrase(v.name, partial)]
+            detail = ", ".join(names[:5]) if names else "No eligible local venue matches that name."
+            await self.say(job, f"Which restaurant do you mean? {detail} Please give a full name or ID.")
+            return None
         if query is None:
             await self.say(job, "Which restaurant do you mean? Please give one full name or restaurant ID.")
             return None
@@ -255,7 +303,7 @@ class AgentWorker:
             return None
         async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
             if intent.action in {"search", "add"}:
-                return await self.recommend(job, client, intent, message, hints, restaurant_id)
+                return await self.recommend(job, client, intent, message, hints, restaurant_id, preference)
             if intent.action == "preview":
                 return await self.preview(job, client)
             cart = await self.tool(job, client, "view_cart")
@@ -307,6 +355,11 @@ class AgentWorker:
             return None
 
     async def offer_alternatives(self, job, quantity, reason, term=None):
+        # An ID names a single listing. Offer a new search by dish family, with consent.
+        if term and re.fullmatch(r"D[0-9]{4}", term.upper()):
+            by_id = await run_in_threadpool(lambda: self.menu_terms[3])
+            name = by_id.get(term.upper())
+            term = name.split(" (")[0] if name else None
         await run_in_threadpool(save_shown, self.engine, job, {
             "quantity": quantity, "term": term, "session": job.session.key, "expires": self.now() + 180,
         })
@@ -314,7 +367,7 @@ class AgentWorker:
             reason += f' Say "try elsewhere" to look for {term} at other restaurants.'
         await self.say(job, reason + " Would you like other dishes in your city with the same restrictions?")
 
-    async def recommend(self, job, client, intent, message, hints, restaurant_id=None):
+    async def recommend(self, job, client, intent, message, hints, restaurant_id=None, preference=None):
         quantity = hints.get("quantity") or _portions(message, intent.action, intent.quantity)
         if quantity is None or (intent.price_limit is not None and intent.price_scope == "unclear" and quantity > 1):
             await self.say(job, "Please confirm the number of portions and whether the price limit is per item or for the whole order.")
@@ -324,7 +377,7 @@ class AgentWorker:
             await self.say(job, "Which exact dish would you like? You can give me its name or catalogue ID.")
             return None
         suggestions = await self.tool(job, client, "find_dishes", query=term, quantity=quantity,
-                                      restaurant_id=restaurant_id)
+                                      restaurant_id=restaurant_id, **(preference or {}))
         if isinstance(suggestions, Failure):
             if restaurant_id and suggestions.error.code in {"WRONG_CITY", "RESTAURANT_CLOSED", "RESTAURANT_NOT_FOUND"}:
                 await self.offer_alternatives(job, quantity, suggestions.error.message, term)
@@ -345,6 +398,9 @@ class AgentWorker:
             elif suggestions.extra_eta_minutes is not None:
                 factor = f" The closest match needs {suggestions.extra_eta_minutes} more estimated minutes."
             reason = "No matching dish fits your current requirements." + factor
+            if preference and "exclude_name" in preference:
+                await self.say(job, "No other dish fits this comparison and your current restrictions. Your cart is unchanged.")
+                return None
             if restaurant_id or term:
                 await self.offer_alternatives(job, quantity, reason, term if restaurant_id else None)
             else:

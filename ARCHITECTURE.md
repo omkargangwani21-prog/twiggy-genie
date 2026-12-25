@@ -46,6 +46,12 @@ The controller retains shown IDs and quantities for one session-bound selection 
 
 One turn per account can execute at a time. The database deduplicates client turn IDs and records sanitized SSE events with increasing IDs. Approval references are session-bound and claimed before calling MCP. The original quote and second-stage challenge stay on the server. An interrupted turn eventually expires and supplies a terminal event. It does not automatically replay a write. Use the cart and orders to reconcile an uncertain operation.
 
+## Recommendation trade-offs
+
+For a price comparison, the controller groups the signed-in customer’s non-cancelled order lines by dish ID, breaks frequency ties by most recent order, and reads that dish’s latest recorded unit price. It passes a ceiling one paise below that amount and a dish-family exclusion to the read-only `find_dishes` tool. These search parameters apply to one lookup. They never overwrite saved budget or allergy settings.
+
+Meal-time ranking uses Indian Standard Time and a small set of cuisine preferences. It ranks an eligible fallback after a meal match, even if the fallback arrives sooner. An exact requested listing still has priority. Dietary checks, destination, open status, budget and ETA remain hard filters. The system does not infer opening times from the clock.
+
 ## Inference budget
 
 Text extraction requires an explicitly enabled adapter and a matching account, mode, model and rate version with an unexpired review. A protected provider window and an operator-authorized paid window are separate modes. Application reservations cannot prevent provider billing outside the application. The adapter supplies an upper bound for the complete billed input payload and accepts the maximum billable output count. The ledger uses integer micro-USD and rounds up. It reserves the uncached estimate plus known fixed charges under a database account lock, checking lifetime, screening and per-user limits. Network dispatch happens after that transaction commits.

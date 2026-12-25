@@ -208,18 +208,29 @@ def last_order_lines(engine, owner):
                                   .where(order_items.c.order_id == latest)).all()
 
 
-def frequent_dish(engine, owner):
-    """Return one real choice from this user's non-cancelled order history."""
+def usual_line(engine, owner):
+    """Most frequent dish and its latest paid unit price, isolated to one owner."""
+
     from sqlalchemy import func
     from backend.app.db import orders, order_items
 
     with engine.connect() as connection:
-        return connection.scalar(select(order_items.c.dish_id).join(
+        frequent = (select(order_items.c.dish_id).join(
             orders, orders.c.id == order_items.c.order_id,
         ).where(orders.c.user_id == owner, orders.c.cancelled_at.is_(None))
             .group_by(order_items.c.dish_id)
             .order_by(func.count().desc(), func.max(orders.c.placed_at).desc(), order_items.c.dish_id)
-            .limit(1))
+            .limit(1).scalar_subquery())
+        return connection.execute(select(
+            order_items.c.dish_id, order_items.c.name, order_items.c.unit_price_paise,
+        ).join(orders, orders.c.id == order_items.c.order_id).where(
+            orders.c.user_id == owner, orders.c.cancelled_at.is_(None), order_items.c.dish_id == frequent,
+        ).order_by(orders.c.placed_at.desc(), orders.c.id.desc()).limit(1)).first()
+
+
+def frequent_dish(engine, owner):
+    line = usual_line(engine, owner)
+    return line.dish_id if line else None
 
 
 def context_for_turn(engine, owner):

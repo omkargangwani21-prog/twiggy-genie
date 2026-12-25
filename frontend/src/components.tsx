@@ -242,50 +242,76 @@ type Speech = {
   onerror: () => void;
   onend: () => void;
 };
-export function Voice({ transcript }: { transcript: (s: string) => void }) {
+export function Voice({ transcript, disabled, draft }: {
+  transcript: (value: string) => void;
+  disabled: boolean;
+  draft: string;
+}) {
   const active = useRef<Speech | null>(null);
   const [status, set] = useState("");
-  useEffect(() => () => active.current?.abort(), []);
+  // Discard late results after a manual edit, mode change, submission or unmount.
+  useEffect(() => {
+    set("");
+    return () => {
+      const mic = active.current;
+      active.current = null;
+      mic?.abort();
+    };
+  }, [draft, disabled]);
   const w = window as unknown as Record<string, new () => Speech>;
   const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition;
   if (!Recognition) return null;
+  const listening = status === "Listening…";
+  function toggle() {
+    if (active.current) {
+      const mic = active.current;
+      active.current = null;
+      mic.abort();
+      set("");
+      return;
+    }
+    try {
+      const mic = new Recognition();
+      active.current = mic;
+      mic.lang = "en-IN";
+      mic.onresult = (e) => {
+        if (active.current !== mic) return;
+        active.current = null;
+        const words = e.results[0]?.[0]?.transcript.trim();
+        if (!words) return set("No speech detected. Please try again.");
+        set("");
+        transcript(draft ? draft.trimEnd() + " " + words : words);
+      };
+      mic.onerror = () => {
+        if (active.current !== mic) return;
+        active.current = null;
+        set("Voice unavailable. Please type.");
+      };
+      mic.onend = () => {
+        if (active.current !== mic) return;
+        active.current = null;
+        set("No speech detected. Please try again.");
+      };
+      set("Listening…");
+      mic.start();
+    } catch {
+      active.current = null;
+      set("Voice unavailable. Please type.");
+    }
+  }
   return (
     <>
       <button
         type="button"
-        aria-label="Dictate an editable message"
-        title="Dictate with browser speech recognition"
-        onClick={() => {
-          if (active.current) {
-            active.current.abort();
-            return;
-          }
-          const mic = new Recognition();
-          active.current = mic;
-          mic.lang = "en-IN";
-          mic.onresult = (e) =>
-            transcript(e.results[0][0].transcript.slice(0, 1000));
-          mic.onerror = () => set("Voice unavailable. Please type.");
-          mic.onend = () => {
-            active.current = null;
-            set((s) => (s === "Listening…" ? "" : s));
-          };
-          try {
-            mic.start();
-            set("Listening…");
-          } catch {
-            mic.onerror();
-            mic.onend();
-          }
-        }}
+        disabled={disabled}
+        aria-pressed={listening}
+        aria-label={listening ? "Stop dictation" : "Dictate an editable message"}
+        title="Browser speech recognition may process audio online. Review before sending."
+        onClick={toggle}
       >
         <Mic size={20} />
       </button>
-      {status && (
-        <span role="status" className="voice">
-          {status}
-        </span>
-      )}
+      {status && <span role="status" className="voice">{status}</span>}
     </>
   );
 }

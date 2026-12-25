@@ -593,6 +593,9 @@ function Kitchen({
           : chatEnabled ? "Ask for paneer under ₹250…" : "Search dishes by name…"}
       />
       <Voice
+        key={quickCommands ? "commands" : "default"}
+        disabled={busy}
+        draft={input}
         transcript={(s) => {
           type(s.slice(0, chatEnabled ? 1000 : 100));
           focus();
@@ -618,7 +621,7 @@ function Kitchen({
     : ["Paneer", "Chole", "Jeera Rice"];
   const shortcuts = (
     <div className="wrap">
-      {(chatEnabled ? [...options, "My usual"] : options).map((t) => (
+      {(chatEnabled ? [...options, "Suggest for now", "My usual", ...(order ? ["Cheaper than my usual"] : [])] : options).map((t) => (
         <button
           className="pill"
           key={t}
