@@ -45,7 +45,7 @@ def evidence(message, shown, shown_quantity=1):
         correction = absolute
     if not correction:
         correction = re.fullmatch(
-            rf"(?:actually|sorry|correction|change that to|make that),? ({COUNT}) (?:servings?|plates?|portions?|pieces?)", text,
+            rf"(?:actually|sorry|correction|change that to|make that|on second thought|wait),? ({COUNT}) (?:servings?|plates?|portions?|pieces?)", text,
         )
     if correction:
         n = count(next(value for value in correction.groups() if value))

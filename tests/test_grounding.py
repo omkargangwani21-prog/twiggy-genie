@@ -137,6 +137,8 @@ def test_cart_correction_and_reference_expiry(web):
     assert not payloads(send("add that", "add", dish="D1004"), "tool_started")
     send("please put D1004 into my cart", "search")
     send("swap D1004 for D1006", "replace", target="D1006", dish="D1004")
+    question = send("Wait, two plates?", "set_quantity", quantity=2)
+    assert not payloads(question, "tool_started")
     original = payloads(send("review the cart", "view_cart"), "preview_ready")[0]
     revised = payloads(send("yes, but chaar kar do", "set_quantity", target="D1004"), "preview_ready")[0]
     assert adapter.messages[-1]["state"]["review_interrupted"]
@@ -228,6 +230,9 @@ def test_venue_recovery_searches_by_family_not_listing_id(web):
     reply = payloads(first, "text_delta")[-1]["text"]
     assert "Kadai Paneer" in reply and "try elsewhere" in reply
     _, second = turn(client, headers, "find-family", text="Try elsewhere")
+    turn(client, headers, "retry-listing", text=message)
+    _, paraphrase = turn(client, headers, "other-venue", text="Same dish from another restaurant")
+    assert payloads(paraphrase, "recommendations") == payloads(second, "recommendations")
     options = payloads(second, "recommendations")[0]["dishes"]
     assert options and all("Kadai Paneer" in d["name"] for d in options)
     assert not client.get("/api/cart").json()["items"]
@@ -241,6 +246,7 @@ def test_followup_preserves_portions_and_requires_one_selection():
     assert evidence("doosra wala add kar do", shown, 4)["dish"] == shown[1]
     assert evidence("pehla option add kar do", [], 4)["action"] == "clarify"
     assert evidence("sirf chaar plates rakho", [])["quantity"] == 4
+    assert evidence("On second thought, four portions please", [])["quantity"] == 4
 
 
 def test_partial_venue_requires_choice_and_skips_closed_locations(web):
@@ -294,6 +300,8 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     _, recent = turn(client, headers, "recent", text="Pichla order dikhao")
     assert payloads(recent, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
     assert not client.get("/api/cart").json()["items"]
+    _, natural = turn(client, headers, "compare", text="Find me something less expensive than my usual dish")
+    assert all(item["price"] < 228 for item in payloads(natural, "recommendations")[0]["dishes"])
     _, cheaper = turn(client, headers, "lower", text="Usual se sasta")
     alternatives = payloads(cheaper, "recommendations")[0]["dishes"]
     assert alternatives and all(item["price"] < 228 and "Kadai Paneer" not in item["name"] for item in alternatives)

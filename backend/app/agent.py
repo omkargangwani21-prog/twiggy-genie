@@ -165,7 +165,7 @@ class AgentWorker:
                 else:
                     offer = previous
         elsewhere = (offer and offer.get("term") and not job.interrupted_approval and re.fullmatch(
-            r"(?:try elsewhere|same dish elsewhere|another restaurant|kahi aur|kahin aur)[.!]*", message.casefold()))
+            r"(?:try elsewhere|same dish elsewhere|another restaurant|same dish from another restaurant|try another restaurant|dusri jagah|kahi aur|kahin aur)[.!]*", message.casefold()))
         accept_search = elsewhere or (offer and not job.interrupted_approval and re.fullmatch(
                              r"(?:yes|sure|okay|show alternatives|show me other options|haan|haan dikhao|aur options dikhao)(?:,? please)?[.!]*", message.casefold()))
         explicit = hints = evidence(message, state["shown"], shown_quantity)
@@ -175,7 +175,9 @@ class AgentWorker:
         partial = None
         phrase = message.casefold().rstrip("?.!")
         now_pick = phrase in {"suggest for now", "what should i eat now", "abhi kya khau"}
-        cheaper = phrase in {"cheaper than my usual", "something cheaper than my usual", "usual se sasta"}
+        cheaper = phrase == "usual se sasta" or bool(re.fullmatch(
+            r"(?:(?:show|find|suggest|recommend)(?: me)? )?(?:something |anything )?"
+            r"(?:cheaper|less expensive) than my usual(?: dish)?(?: please)?", phrase))
         different = phrase in {"something different from my usual", "try something different"}
         if now_pick or cheaper or different:
             hints = {"action": "search", "quantity": 1}
