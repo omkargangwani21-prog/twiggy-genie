@@ -1,4 +1,6 @@
 import json
+import secrets
+from uuid import uuid4
 from typing import Annotated
 
 import anyio
@@ -9,11 +11,11 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from backend.app import browser, contract as c
-from backend.app.catalog import load_customer
-from backend.app.db import addresses, order_items, orders, profiles, tokens, transaction
-from backend.app.identity import SCOPE, timestamp
+from backend.app.catalog import load_customer, read_menu
+from backend.app.db import carts, cart_requests, addresses, order_items, orders, profiles, tokens, transaction
+from backend.app.identity import SCOPE, timestamp, digest
 from backend.app.turns import enqueue, get_turn_events, TurnRequest
-from backend.app.web_tables import conversations, order_constraints, turns
+from backend.app.web_tables import group_lists, conversations, order_constraints, turns
 
 
 router = APIRouter(prefix="/api")
@@ -314,3 +316,80 @@ async def order_stream(order_id: c.OpaqueId, request: Request, session: ReadSess
             snapshot = await run_in_threadpool(service.track_order, session.owner, args)
 
     return _stream(events())
+
+
+def active_group(owner, now):
+    return select(group_lists).join(carts, group_lists.c.cart_id == carts.c.id).where(
+        group_lists.c.host == owner, group_lists.c.expires_at > now,
+        carts.c.closed_at.is_(None), carts.c.restaurant_id == group_lists.c.restaurant_id,
+    )
+
+
+@router.post("/group")
+def invite(request: Request, session: WriteSession):
+    service = request.app.state.commerce
+    browser.limit_browser_requests(service.engine, f"group:{session.owner}", service.now(), 12)
+    raw = secrets.token_urlsafe(32)
+    with transaction(service.engine, write=True) as conn:
+        load_customer(conn, session.owner, lock=True)
+        cart = conn.execute(select(carts).where(carts.c.user_id == session.owner,
+                            carts.c.closed_at.is_(None))).mappings().one_or_none()
+        if not cart or not cart["restaurant_id"]:
+            raise HTTPException(409, "Add a dish before inviting friends.")
+        conn.execute(group_lists.delete().where(group_lists.c.host == session.owner))
+        conn.execute(group_lists.insert().values(
+            host=session.owner, digest=digest(raw), expires_at=service.now() + 1800,
+            cart_id=cart["id"], restaurant_id=cart["restaurant_id"], choices=[]))
+    return {"invite": raw}
+
+
+@router.delete("/group", status_code=204)
+def revoke_group(request: Request, session: WriteSession):
+    with transaction(request.app.state.commerce.engine, write=True) as conn:
+        conn.execute(group_lists.delete().where(group_lists.c.host == session.owner))
+
+
+@router.get("/group")
+def group_choices(request: Request, session: ReadSession):
+    service = request.app.state.commerce
+    with transaction(service.engine) as conn:
+        group = conn.execute(active_group(session.owner, service.now())).mappings().one_or_none()
+        if not group:
+            return {"active": False, "choices": []}
+        choices = group["choices"]
+        processed = set(conn.scalars(select(cart_requests.c.request_id).where(
+            cart_requests.c.user_id == session.owner,
+            cart_requests.c.request_id.in_([item["request_id"] for item in choices]))))
+        return {"active": True, "choices": [
+            {key: value for key, value in item.items() if key != "guest"}
+            for item in choices if item["request_id"] not in processed]}
+
+
+class GroupVisit(c.StrictModel):
+    invite: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    dish_id: c.DishId | None = None
+
+
+@router.post("/group/visit")
+def visit_group(args: GroupVisit, request: Request, session: WriteSession):
+    service = request.app.state.commerce
+    with transaction(service.engine, write=True) as conn:
+        profile, address = load_customer(conn, session.owner, lock=True)
+        host = conn.scalar(select(group_lists.c.host).where(group_lists.c.digest == digest(args.invite)))
+        group = conn.execute(active_group(host, service.now()).where(
+            group_lists.c.digest == digest(args.invite)).with_for_update(of=group_lists)).mappings().one_or_none()
+        if not group or host == session.owner:
+            raise HTTPException(404, "This invitation is unavailable or belongs to you.")
+        menu = read_menu(conn, profile, address, c.Menu(restaurant_id=group["restaurant_id"]))
+        options = [dish for dish in menu.dishes if dish.eligible]
+        choices = group["choices"]
+        previous = next((item for item in choices if item["guest"] == session.owner), None)
+        if args.dish_id and not previous:
+            dish = next((d for d in options if d.dish_id == args.dish_id), None)
+            if not dish or len(choices) >= 12:
+                raise HTTPException(409, "Dish unavailable or group full.")
+            previous = dict(guest=session.owner, dish_id=dish.dish_id, name=dish.name,
+                            price=float(dish.price), request_id=uuid4().hex)
+            conn.execute(group_lists.update().where(group_lists.c.host == host).values(choices=choices + [previous]))
+        return {"restaurant": menu.restaurant_name, "dishes": options,
+                "selected": previous["name"] if previous else None}

@@ -41,6 +41,7 @@ import {
   Tracker,
 } from "./components";
 import "./style.css";
+import { GroupOrder, ReadReply } from "./extras";
 
 function App() {
   const [dark, theme] = useState(() =>
@@ -179,6 +180,7 @@ function App() {
 }
 type Panel =
   | "Preferences"
+  | "Group order"
   | "Your bag"
   | "Review order"
   | "Second approval"
@@ -204,7 +206,8 @@ function Kitchen({
     [venue, choose] = useState(""),
     [menu, fill] = useState<Dish[]>([]),
     [filter, search] = useState("");
-  const [panel, open] = useState<Panel>(""),
+  const [invite, setInvite] = useState(() => location.hash.match(/^#join=([A-Za-z0-9_-]{43})$/)?.[1]);
+  const [panel, open] = useState<Panel>(invite ? "Group order" : ""),
     [quote, review] = useState<Quote>(),
     [history, orders] = useState<Order[]>([]),
     [order, track] = useState("");
@@ -295,6 +298,19 @@ function Kitchen({
     }
   }
   useEffect(() => {
+    function join() {
+      const token = location.hash.match(/^#join=([A-Za-z0-9_-]{43})$/)?.[1];
+      if (token) {
+        window.history.replaceState(null, "", location.pathname + location.search);
+        setInvite(token);
+        open("Group order");
+      }
+    }
+    join();
+    window.addEventListener("hashchange", join);
+    return () => window.removeEventListener("hashchange", join);
+  }, []);
+  useEffect(() => {
     void run(refresh);
     function check() {
       if (csrf() !== session.current) exit();
@@ -303,6 +319,7 @@ function Kitchen({
     return () => window.removeEventListener("focus", check);
   }, []);
   function close() {
+    setInvite(undefined);
     open("");
     error("");
     review(undefined);
@@ -562,6 +579,7 @@ function Kitchen({
         <h3>Total</h3>
         <b className="end">{money(cart?.total || 0)}</b>
       </div>
+      {!!count && <button className="pill" disabled={busy} onClick={() => navigate("Group order")}>Group order</button>}
       {cart?.budget != null && <p>Order limit · {money(cart.budget)}</p>}
       <button
         className="primary"
@@ -770,6 +788,7 @@ function Kitchen({
                 ))}
                 {order && !panel && <Tracker key={order} id={order} inline />}
               </div>
+              {!busy && !panel && <ReadReply messages={log} />}
               {trace.length > 0 && (
                 <details>
                   <summary>Activity · {trace.length}</summary>
@@ -850,6 +869,11 @@ function Kitchen({
             </form>
           )}
           {busy && <p role="status">Updating…</p>}
+          {panel === "Group order" && <GroupOrder invite={invite} busy={busy} run={run}
+            accept={async (choice) => {
+              await api("/cart/items", { ...choice, quantity: 1, expected_version: cart?.version });
+              changed(await api<Bag>("/cart"));
+            }} />}
           {panel === "Your bag" && receipt}
           {panel === "Orders" && (
             <>

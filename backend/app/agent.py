@@ -251,6 +251,9 @@ class AgentWorker:
         state["evidence"] = hints
         if self.inference.enabled and not job.request.quick_command and not history_request and not accept_search and not preference and not partial:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
+            if query is None:
+                # Extract constraints from free-form requests before offering other branches.
+                partial = partial_venue(message, venues, include_branch=True)
             if intent.action == "clarify" and query is not None and not restaurant_id:
                 # A partial catalogue match cannot settle an ambiguous instruction.
                 hints = explicit
@@ -290,7 +293,8 @@ class AgentWorker:
             if isinstance(choices, Failure):
                 return choices.error.model_dump()
             names = [f"{v.name} ({v.restaurant_id})" for v in choices.restaurants if contains_phrase(v.name, partial)]
-            detail = ", ".join(names[:5]) if names else "No eligible local venue matches that name."
+            detail = ("Available local matches: " + ", ".join(names[:5]) if names
+                      else "I couldn't find an open matching restaurant in your city.")
             await self.say(job, f"Which restaurant do you mean? {detail} Please give a full name or ID.")
             return None
         if query is None:

@@ -260,6 +260,18 @@ def test_partial_venue_requires_choice_and_skips_closed_locations(web):
     assert not adapter.messages
 
 
+def test_missing_branch_offers_local_names_without_choosing(web):
+    client, adapter = web
+    headers = signup(client)
+    message = "Order from Desi Darbar 999, pick a special"
+    adapter.fixtures[message] = {"action": "add", "dish": "D1003"}
+    _, events = turn(client, headers, "branch", text=message)
+    reply = payloads(events, "text_delta")[-1]["text"]
+    assert "Desi Darbar 11" in reply and "Which restaurant" in reply
+    assert [event["tool"] for event in payloads(events, "tool_started")] == ["search_restaurants"]
+    assert adapter.messages and not client.get("/api/cart").json()["items"]
+
+
 def test_personalized_search_needs_history(web):
     client, adapter = web
     headers = signup(client)

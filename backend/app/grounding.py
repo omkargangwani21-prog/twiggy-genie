@@ -134,12 +134,18 @@ def evidence(message, shown, shown_quantity=1):
     return hints
 
 
-def partial_venue(message, venues):
+def partial_venue(message, venues, *, include_branch=False):
     """Recognize incomplete venue names in discovery requests, never substitute a venue."""
     match = re.fullmatch(
         r"(?:show (?:me )?(?:the )?(?:menu|options)|menu|food|recommendations|order) (?:from|at) ([a-z][a-z -]{2,60})[?.!]*",
         " ".join(message.casefold().split()),
     )
+    if not match and include_branch:
+        # A missing branch may have local siblings. Offer names only, never substitute.
+        match = re.fullmatch(
+            r"(?:order|menu|show (?:me )?(?:the )?menu) (?:from|at) ([a-z][a-z -]{2,60}) [0-9]+(?:,.*|[?.!]*)",
+            " ".join(message.casefold().split()),
+        )
     if match and any(contains_phrase(name, match[1]) for _, name in venues):
         return match[1]
     return None

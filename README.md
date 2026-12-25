@@ -4,6 +4,12 @@ Twiggy Genie is a simulated food-ordering service with browser accounts and a St
 
 The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
 
+## Group orders and voice
+
+Add a dish, open **Bag → Group order**, and create a 30-minute link. Share it privately. Up to 12 friends can sign in, open the link and each suggest one portion from that restaurant. Use **Refresh choices** to see suggestions. The host chooses which dishes to add and reviews the final cart. **End group** closes the invitation and discards pending choices. Guests need a compatible city. Check each guest’s restrictions before sharing food.
+
+In a supported browser, dictate a draft, edit it and press Send. **Read reply aloud** speaks the latest text response on demand. Browser voice services may process data online. Approval requires the checkout controls. These features are in the local release candidate. The browser tests use controlled speech events.
+
 ## Release evidence · 26 December 2026
 
 - Release `15afc31` passed 166 tests on SQLite and the same 166 on local TLS PostgreSQL from an isolated source archive. The clean frontend install and production build passed. Seven Chrome flows include a controlled speech fixture. Real microphone transcription remains unverified.

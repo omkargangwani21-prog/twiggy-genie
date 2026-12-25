@@ -271,6 +271,7 @@ export function Voice({ transcript, disabled, draft }: {
       return;
     }
     try {
+      window.speechSynthesis?.cancel();
       const mic = new Recognition();
       active.current = mic;
       mic.lang = "en-IN";

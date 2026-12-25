@@ -104,3 +104,13 @@ inference_reservations = Table(
     CheckConstraint("held_micro >= 0 AND (settled_micro IS NULL OR settled_micro >= 0)", name="ck_reservation_cost"),
     Index("ix_reservation_account_user_day", "account_id", "user_id", "created_at"),
 )
+
+group_lists = Table(
+    "group_lists", metadata,
+    Column("host", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("digest", String(64), nullable=False, unique=True),
+    Column("cart_id", ForeignKey("carts.id", ondelete="CASCADE"), nullable=False),
+    Column("restaurant_id", ForeignKey("restaurants.id"), nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Column("choices", JSON, nullable=False),
+)

@@ -272,12 +272,18 @@ test("time suggestions and controlled dictation preserve user control", async ({
       abort() {}
     }
     Object.assign(window, { SpeechRecognition: SpeechFixture });
+    window.speechSynthesis.speak = speech => { document.body.dataset.spoken = speech.text; };
+    window.speechSynthesis.cancel = () => { delete document.body.dataset.spoken; };
   });
   await signup(p, "voice-control");
   await click(p, "Suggest for now");
   await expect(p.getByText(/time in India/)).toBeVisible();
   await ready(p);
   const input = p.getByLabel("Ask Genie");
+  await click(p, "Read reply aloud");
+  await expect(p.locator("body")).toHaveAttribute("data-spoken", /time in India/);
+  await click(p, "Stop reading");
+  await expect(p.locator("body")).not.toHaveAttribute("data-spoken");
   const dictate = () => click(p, "Dictate an editable message");
   const finish = () => p.evaluate(() => {
     const mic = (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech;
@@ -310,3 +316,29 @@ type SpeechRecognitionFixture = {
   onerror: () => void;
   onend: () => void;
 };
+
+test("friends suggest and only the host adds to the bag", async ({page: host, browser}) => {
+  await signup(host, "group-host");
+  await click(host, /Add .*D1003/);
+  await ready(host);
+  await click(host, "Bag · 1");
+  await click(host, "Group order");
+  await click(host, "Create 30-minute link");
+  const link = await host.getByLabel("Group link").inputValue();
+  const guest = await browser.newPage({baseURL: new URL(link).origin});
+  try {
+    await signup(guest, "group-guest");
+    await guest.goto(link);
+    await click(guest, /Suggest Kadai Paneer/);
+    await expect(guest.getByText(/sent to the host/)).toBeVisible();
+    await click(host, "Refresh choices");
+    await click(host, /Add Kadai Paneer ·/);
+    await expect(host.getByText("No pending choices.")).toBeVisible();
+    await click(host, "End group");
+    await expect(button(host, "Create 30-minute link")).toBeVisible();
+    await host.keyboard.press("Escape");
+    await expect(button(host, "Bag · 2")).toBeVisible();
+  } finally {
+    await guest.close();
+  }
+});
