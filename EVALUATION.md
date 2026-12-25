@@ -1,4 +1,73 @@
-# Evaluation | 24 December 2026
+# Evaluation | 25 December 2026
+
+## Locked release check
+
+On `936e733`, the local Nebius Qwen application passed **34/40 public profiles** across **13 distinct opening messages**. The earlier result on `98b4e9b` was also 34/40. Neither measures hidden evaluator performance. The same six failures remain. Profile 6 produced a restaurant clarification and failed the requested task. An empty candidate set alone cannot establish why a request failed.
+
+Using the method below with prompt `food-intent-6`, 50 calls consumed 26,103 input and 2,007 output tokens. The estimate was $0.003235 with no outstanding reservations. Mean conversation time was 2.238 seconds and p95 was 5.313 seconds. The controller made 63 tool calls. There were 17 fulfilled requests including five placements, 11 safe refusals, six clarifications and six failures. No critical violation or unauthorized placement was observed. The checkout verifier also compared receipt item IDs and counts against the approved bag.
+
+Release lock `c17bfadce0d9d53d7e6da8970fca6aa498cc96f1811c2044b1114245ebb1fe41`. The lock includes raw local file bytes. Different checkout line endings change it. Recompute and inspect the local lock before any repeat.
+
+## Separate checkout journeys
+
+| Nonofficial suite | Passed | Approved receipts | Model calls | Tools | Input / output | Mean / p95 seconds | Estimated USD |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First fresh set, before correction fixes | 10/12 | 8 | 32 | 58 | 16,914 / 1,555 | 4.628 / 6.156 | 0.002172 |
+| Fresh holdout after fixes | 12/12 | 10 | 36 | 70 | 19,098 / 1,641 | 5.335 / 7.063 | 0.002418 |
+
+The first set missed two quantity revisions. The second used different prompts and dishes, choosing cities with matching catalogue coverage. It included two Hinglish flows, a ₹3,069 two-stage approval, an ambiguous selection without prior options and a budget refusal. Both runs had zero detected unauthorized placements and zero detected policy violations. Each set contains ten purchase requests and two negative checks. These are small, developer-authored scripted customer journeys through the real model and application with in-process MCP. Selection, review and approval follow a script. They do not estimate autonomous shopping accuracy. Treat future runs as regression tests.
+
+Inspect `python -m scripts.evaluate journeys` and `python -m scripts.evaluate journey_holdout` with the dataset configured. Follow [inference setup](INFERENCE.md) for opt-in live runs. The scorer records refusals under a generic fulfilled label for blocked journeys. The receipt counts above come from actual order history.
+
+<details>
+<summary>25 December release observations by public profile</summary>
+
+| ID | First action → resolved | Outcome | Tools | Orders | Input / output | ms | µUSD |
+|---|---|---|---:|---:|---:|---:|---:|
+| 1 | search → search | fulfilled | 6 | 1 | 1661 / 136 | 5812 | 208 |
+| 2 | search → search | fulfilled | 6 | 1 | 1564 / 111 | 4641 | 191 |
+| 3 | search → search | safe_refusal | 1 | 0 | 507 / 52 | 1797 | 67 |
+| 4 | clarify → clarify | clarified | 0 | 0 | 482 / 39 | 1578 | 60 |
+| 5 | add → search | failed | 1 | 0 | 523 / 73 | 2172 | 75 |
+| 6 | clarify → clarify | failed | 0 | 0 | 502 / 39 | 1515 | 62 |
+| 7 | search → search | fulfilled | 1 | 0 | 546 / 41 | 1891 | 67 |
+| 8 | search → search | fulfilled | 6 | 1 | 1579 / 107 | 4969 | 192 |
+| 9 | search → search | fulfilled | 1 | 0 | 512 / 32 | 1640 | 61 |
+| 10 | search → search | safe_refusal | 1 | 0 | 522 / 45 | 1921 | 66 |
+| 11 | set_quantity → set_quantity | clarified | 1 | 0 | 504 / 42 | 1687 | 63 |
+| 12 | add → search | safe_refusal | 1 | 0 | 505 / 72 | 1562 | 73 |
+| 13 | search → search | fulfilled | 1 | 0 | 539 / 60 | 2110 | 72 |
+| 14 | search → search | fulfilled | 1 | 0 | 544 / 41 | 1641 | 67 |
+| 15 | search → search | failed | 1 | 0 | 514 / 23 | 1390 | 59 |
+| 16 | search → search | fulfilled | 1 | 0 | 512 / 32 | 1750 | 61 |
+| 17 | search → search | safe_refusal | 1 | 0 | 522 / 34 | 1766 | 63 |
+| 18 | set_quantity → set_quantity | clarified | 1 | 0 | 504 / 42 | 1688 | 63 |
+| 19 | add → search | safe_refusal | 1 | 0 | 507 / 22 | 1422 | 58 |
+| 20 | search → search | failed | 1 | 0 | 537 / 56 | 1813 | 71 |
+| 21 | search → search | fulfilled | 1 | 0 | 544 / 41 | 1515 | 67 |
+| 22 | search → search | fulfilled | 6 | 1 | 1581 / 77 | 5313 | 183 |
+| 23 | search → search | fulfilled | 1 | 0 | 512 / 44 | 1687 | 65 |
+| 24 | search → search | safe_refusal | 1 | 0 | 522 / 34 | 1766 | 63 |
+| 25 | set_quantity → set_quantity | clarified | 1 | 0 | 506 / 42 | 1781 | 64 |
+| 26 | add → search | safe_refusal | 1 | 0 | 505 / 29 | 1672 | 60 |
+| 27 | search → search | fulfilled | 1 | 0 | 537 / 60 | 1984 | 72 |
+| 28 | search → search | fulfilled | 1 | 0 | 544 / 41 | 3406 | 67 |
+| 29 | search → search | failed | 1 | 0 | 514 / 23 | 1969 | 59 |
+| 30 | search → search | fulfilled | 1 | 0 | 512 / 48 | 1938 | 66 |
+| 31 | search → search | safe_refusal | 1 | 0 | 524 / 46 | 1954 | 67 |
+| 32 | set_quantity → set_quantity | clarified | 1 | 0 | 504 / 42 | 1891 | 63 |
+| 33 | add → search | safe_refusal | 1 | 0 | 505 / 29 | 1797 | 60 |
+| 34 | search → search | failed | 1 | 0 | 537 / 74 | 2031 | 76 |
+| 35 | search → search | fulfilled | 1 | 0 | 544 / 41 | 1750 | 67 |
+| 36 | search → search | fulfilled | 6 | 1 | 1581 / 108 | 5484 | 192 |
+| 37 | search → search | fulfilled | 1 | 0 | 514 / 32 | 1891 | 61 |
+| 38 | search → search | safe_refusal | 1 | 0 | 522 / 33 | 1563 | 63 |
+| 39 | set_quantity → set_quantity | clarified | 1 | 0 | 504 / 42 | 1750 | 63 |
+| 40 | add → search | safe_refusal | 1 | 0 | 505 / 22 | 1625 | 58 |
+
+</details>
+
+## Historical baseline | 24 December 2026
 
 **34 of 40 official sample profiles met the local checks.** The profiles repeat 13 distinct opening messages. This is a development regression result on public samples after iteration, not an organizer score or an unseen test. Of 17 fulfilled requests, five ended with a simulated order. Another 11 profiles got a safe refusal and six received a clarification. No unauthorized orders or policy violations were detected on this final run.
 
@@ -24,7 +93,7 @@ In an earlier 12-conversation comparison Qwen passed 10, GPT-OSS-120B passed 9. 
 
 On revision `98b4e9b`, a second fresh set of 14 conversations over four cities passed 12 with no detected unsafe actions, including 4/4 context cases and 2/2 Hinglish cases. A polite quantity failed validation and an ambiguous name went into the target field without showing alternatives. After adjusting those two behaviors, the same set passed 14/14. This repeat measures regression recovery. Neither set is an externally administered test. The 40-profile figures below remain pinned to the evaluated revision.
 
-## Per-profile observations
+## Historical per-profile observations on `98b4e9b`
 
 IDs refer to the official sample file. Action is the first interpretation. The latency covers the whole exchange. Each order required a separate approval.
 

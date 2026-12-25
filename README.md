@@ -1,22 +1,29 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Live model inference is off by default.
+Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
 
-The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients use its `/mcp` endpoint. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
+The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
+
+## Release evidence · 25 December 2026
+
+- Local release checks on `936e733` passed 162 SQLite tests, four gateway tests, TypeScript, Vite and six Chrome scenarios with test adapters or manual mode. The backend suite includes simulated evaluation fixtures.
+- Render `936e733` serves the browser and API with persistent Neon PostgreSQL. The same bearer and receipt survived deployment. A hosted mobile Chrome test with Qwen verified the quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
+- Cloudflare Worker `e167ac00` and Render `936e733` passed 18/18 [external scenarios](EXTERNAL_MCP.md) with separate web and MCP origins. On the previous Render revision, one first token POST took 40.22 seconds after 970 seconds of inactivity. Earlier requests failed. The organizer timeout, retries and redirect policy remain unknown.
+- The gateway works on demand. It does not run scheduled wake-ups. The hosted release may lag source changes. Check `/api/capabilities` on the kitchen for the active mode.
 
 ## M6 evaluation results
 
-The locked local run on `98b4e9b` used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
+The locked local rerun on `936e733` (same pass count as `98b4e9b`) used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
 
 | Sample metric | Observed |
 | --- | --- |
 | Outcomes | 17 fulfilled (including 5 placements), 11 safe refusals, 6 clarifications, 6 failures |
 | Detected constraint violations and unauthorized orders | 0 and 0 in the locked run |
 | Tool calls | 63 total, 1.575 per profile |
-| Conversation latency | 3.016 s mean, 6.282 s p95 |
-| Tokens and estimated cost | 26,097 input, 2,009 output, $0.003236 for all 40 |
+| Conversation latency | 2.238 s mean, 5.313 s p95 |
+| Tokens and estimated cost | 26,103 input, 2,007 output, $0.003235 for all 40 |
 
-[Per-profile results, negative evidence, and replication instructions](EVALUATION.md). The later fresh conversational check reached 19/20 on a different revision. It tests pre-approval behavior and cannot replace the official sample run.
+[Per-profile results, negative evidence, and replication instructions](EVALUATION.md). The earlier 19/20 fresh check covered pre-approval behavior. Two separate checkout sets passed 10/12 and 12/12 with real Qwen and scripted customers. The latter included ten receipts, one clarification and one budget refusal.
 
 ## React kitchen
 
@@ -26,7 +33,7 @@ Use the same HTTPS origin for the browser, API and event streams. Set
 
 ### Ordering from history
 
-After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
+On `936e733`, **Show my last order** rechecks the most recent non-cancelled receipt, preserving portions for a single dish and asking which item to check for a mixed order. After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
 
 ### Judge access
 
@@ -51,7 +58,7 @@ $env:TWIGGY_DATASET = 'C:\path\to\1797832421911-twiggy_genie_v1.zip'
 $env:TWIGGY_INFERENCE = 'off'
 .\.venv\Scripts\python.exe -m backend.app migrate
 .\.venv\Scripts\python.exe -m backend.app seed
-.\.venv\Scripts\python.exe -m pytest -q -k 'not test_all_official_profiles_are_exercised_without_a_model'
+.\.venv\Scripts\python.exe -m pytest -q
 npm --prefix frontend ci
 npm --prefix frontend run build
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
@@ -114,19 +121,19 @@ Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY
 
 Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_ORIGINS` with the permitted browser origins. Use HTTPS at the public edge and forward the public Host header. Configure trusted proxy addresses if relying on the forwarded client address for issuance limits. Schedule the expired-evaluator cleanup. Check `/healthz` and `/readyz` from outside the deployment and run the same script with the HTTPS origin. Repeat Inspector's authenticated list and order flow after an idle period.
 
-### Verification on 22 December 2026
+### Historical checks on 22 December 2026
 
 | Check | Observed result |
 |---|---|
 | SQLite and PostgreSQL 17.12 | 23 tests passed on each. Coverage includes bearer scope, expiry and revocation, tenant isolation, concurrent placement, both approval deadlines, ₹1,999.99/₹2,000/₹2,000.01, cancellation at the preparation boundary, and exclusion of the eight instruction-bearing catalogue descriptions. |
 | Linux deployment image | Built and ran as UID 10001 with a read-only root filesystem. The image's migration and seed jobs populated PostgreSQL from the official archive. Readiness moved from 503 to 200 after setup. Docker reported healthy at `PORT=8088`, and `pip check` reported no broken requirements. |
 | Independent SDK client over loopback | Four concurrent placement calls returned the same ₹456 receipt and produced one order row. Dairy rejection, cross-tenant denial, repeatable cancellation and the ₹2,052 two-approval flow passed. |
-| Public HTTPS through a temporary no-account tunnel | After a container restart, MCP Inspector 1.0.9 authenticated, listed all 11 tools and retrieved R041/D1003 at ₹228. The JSON tool list supports gzip for clients that request it. A permanent deployment remains a separate step. |
+| Public HTTPS through a temporary no-account tunnel | After a container restart, MCP Inspector 1.0.9 authenticated, listed all 11 tools and retrieved R041/D1003 at ₹228. The JSON tool list supports gzip for clients that request it. This temporary relay was subsequently replaced by the hosted deployment. |
 | Independent Node SDK checkout over public HTTPS | Quoted and placed one D1003 at ₹228, then received the identical receipt on replay. PostgreSQL contained one row for that run. The broader Python SDK smoke passed over loopback. The free relay throttled or disconnected its public attempts. |
 
-### Browser and controller verification
+### Historical browser and controller verification
 
-- All 44 tests passed on SQLite and PostgreSQL 17.12, including the previous 23. The cases exercise the V5 catalogue, allergy, destination and budget failures, as well as session rotation, approval expiry, ambiguous edits, injected proposals, SSE replay and concurrent inference reservations.
+- The then-current 44 tests passed on SQLite and PostgreSQL 17.12, including the previous 23. The cases exercise the V5 catalogue, allergy, destination and budget failures, as well as session rotation, approval expiry, ambiguous edits, injected proposals, SSE replay and concurrent inference reservations.
 - The updated image passed `pip check` and the independent, 12-tool MCP smoke against a freshly migrated and seeded PostgreSQL database.
 - Two isolated browser sessions each placed a simulated ₹228 order through a running local Uvicorn process. The controller negotiated MCP over actual loopback HTTP, streamed the approved receipts over SSE, and settled four synthetic reservations. The tests used controlled intent responses.
 
@@ -134,7 +141,7 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 
 - Independent TypeScript MCP SDK over public HTTPS listed 12 tools, quoted and placed one ₹409 simulated order, tracked it and cancelled it. The end-to-end run took 2.34 seconds and used scripted test approval. An interactive client must ask the user to approve the displayed quote.
 - Chrome at 390 × 844 used quick commands with inference off. Review showed ₹456 and the account had no orders. One order appeared after explicit UI approval and was then cancelled. The browser run took 13.53 seconds.
-- Both runs verified a responsive service. The earlier first evaluator POST after genuine idle returned HTTP 502, and we have no confirmed evaluator timing policy. The official intent evaluation is pending.
+- Both runs verified a responsive service. The earlier first evaluator POST after genuine idle returned HTTP 502, and we have no confirmed evaluator timing policy. The later sample evaluation is documented above.
 
 See [architecture](ARCHITECTURE.md) for the transaction details.
 
@@ -144,4 +151,4 @@ See [architecture](ARCHITECTURE.md) for the transaction details.
 |---|---|
 | ChatGPT/Codex assisted with architecture, implementation, documentation and troubleshooting. | The release was checked with backend tests, browser automation, independent MCP clients and a clean setup. |
 | Groq Free GPT-OSS 20B and 120B were used in development to screen intent extraction. | Screening and blind development reports were tracked separately from the official evaluation. Catalogue queries, policy checks and approvals are enforced by application code. |
-| The live demo runs with inference off. Browser quick commands use deterministic parsing. | The hosted checkout test confirmed zero orders before explicit approval and one after it. |
+| Hosted natural language uses Nebius Qwen. Browser quick commands use deterministic parsing. | The hosted checkout test confirmed zero orders before explicit approval and one after it. |

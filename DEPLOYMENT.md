@@ -2,7 +2,7 @@
 
 ## Provisioning gate
 
-The first candidate is one Render Free Docker web service and one dedicated Neon Free PostgreSQL project. Use a private source repository or an authorized private image source. Confirm the workspace, account, plan, billing settings and quotas in the actual consoles first. The production service uses persistent Postgres for every cart and order. Leave inference off until separately authorized.
+The deployed topology uses a Render Free Docker web service in Singapore, Neon Free PostgreSQL and a Cloudflare Free evaluator Worker. Browser sessions stay on Render. The Worker only forwards evaluator and MCP traffic and redirects the root. The instructions below describe a fresh installation. Use a private source repository or an authorized private image source. Confirm the workspace, account, plan, billing settings and quotas in the actual consoles first. The production service uses persistent Postgres for every cart and order. Leave inference off until separately authorized.
 
 | Candidate | Relevant tradeoff |
 |---|---|

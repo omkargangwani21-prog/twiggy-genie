@@ -2,12 +2,17 @@
 
 ```mermaid
 flowchart LR
-    E["Evaluator"] -->|"POST /api/eval/token"| I["FastAPI identity route"]
-    C["Independent MCP client"] -->|"MCP /mcp with bearer"| M["MCP SDK transport and typed tools"]
+    E["Evaluator"] -->|"POST /api/eval/token"| W["Cloudflare evaluator Worker"]
+    W -->|"Readiness then token request"| I["Render FastAPI identity"]
+    W -->|"Forward authenticated MCP"| M
+    A -->|"Bounded intent extraction"| Q["Nebius Qwen"]
+    A -->|"Reserve and settle usage"| D
+    C["Independent MCP client"] -->|"/mcp with bearer"| W
+    C -->|"Direct /mcp"| M["MCP SDK transport and typed tools"]
     B["React kitchen"] <-->|"Session, chat turns, SSE"| A["Web API and controller"]
     A -->|"Loopback MCP with session-bound grant"| M
     M --> S["Commerce service"]
-    I --> D[("SQLAlchemy and Alembic database")]
+    I --> D[("Neon PostgreSQL over verified TLS")]
     S --> D
 ```
 
@@ -37,10 +42,12 @@ The controller validates one bounded intent with a strict schema. Deterministic 
 
 In quick-command mode the controller parses supported commands without an inference provider. A follow-up can reuse a single recently shown dish. A quantity correction without a dish name requires one cart line. The controller submits the edit through MCP, and reviewing again produces a new quote tied to the updated cart. The browser must send a separate approval action before placement.
 
+The controller retains shown IDs and quantities for one session-bound selection for up to three minutes. After a failed venue search, “try elsewhere” can widen the venue while retaining the dish and portions. A history lookup reads only the authenticated customer’s non-cancelled receipts and rechecks eligibility through MCP. Mixed receipts require a choice. None of these discovery operations adds a line or approves an order.
+
 One turn per account can execute at a time. The database deduplicates client turn IDs and records sanitized SSE events with increasing IDs. Approval references are session-bound and claimed before calling MCP. The original quote and second-stage challenge stay on the server. An interrupted turn eventually expires and supplies a terminal event. It does not automatically replay a write. Use the cart and orders to reconcile an uncertain operation.
 
 ## Inference budget
 
-Text extraction requires an explicitly enabled adapter and a matching account, mode, model and rate version with a verified no-overage window. The adapter supplies an upper bound for the complete billed input payload and accepts the maximum billable output count. The ledger uses integer micro-USD and rounds up. It reserves the uncached estimate plus known fixed charges under a database account lock, checking lifetime, screening and per-user limits. Network dispatch happens after that transaction commits.
+Text extraction requires an explicitly enabled adapter and a matching account, mode, model and rate version with an unexpired review. A protected provider window and an operator-authorized paid window are separate modes. Application reservations cannot prevent provider billing outside the application. The adapter supplies an upper bound for the complete billed input payload and accepts the maximum billable output count. The ledger uses integer micro-USD and rounds up. It reserves the uncached estimate plus known fixed charges under a database account lock, checking lifetime, screening and per-user limits. Network dispatch happens after that transaction commits.
 
-Reported token usage settles an attempt once. Uncertain usage retains the hold. Usage beyond the reservation or conflicting settlement disables the account pending reconciliation. The default container leaves inference disabled. The Nebius adapter reserves the verified full input capacity and bounded completion. Unexpected provider or accounting failures suspend the live account. See [inference setup](INFERENCE.md) for the external verification and configuration requirements.
+Reported token usage settles an attempt once. Uncertain usage retains the hold. Usage beyond the reservation or conflicting settlement disables the account pending reconciliation. The default container leaves inference disabled. Hosted natural language uses an explicitly configured production account with its own key, deadline and cumulative cap. The Nebius adapter reserves the verified full input capacity and bounded completion. Unexpected provider or accounting failures suspend the live account. See [inference setup](INFERENCE.md) for the external verification and configuration requirements.
