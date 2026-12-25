@@ -105,7 +105,9 @@ class NebiusAdapter:
                     func.count().filter(pending).label("pending"),
                     func.coalesce(func.sum(ledger.c.held_micro).filter(pending), 0).label("held_micro"),
                 ).where(ledger.c.account_id == self.account_id)).mappings().one()
-            logging.getLogger("uvicorn.error").info("Production usage %s", json.dumps(dict(totals)))
+            # PostgreSQL SUM(bigint) returns Decimal, even for whole microdollars.
+            summary = {name: int(value) for name, value in totals.items()}
+            logging.getLogger("uvicorn.error").info("Production usage %s", json.dumps(summary))
 
     async def extract(self, payload, max_output_tokens):
         data = json.loads(payload)
