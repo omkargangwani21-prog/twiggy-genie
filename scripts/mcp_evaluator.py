@@ -37,8 +37,9 @@ def money(value):
 
 
 class Audit:
-    def __init__(self, origin, dataset, clock=None, *, tls=True):
+    def __init__(self, origin, dataset, clock=None, *, tls=True, web_origin=None):
         self.origin = origin
+        self.web_origin = web_origin or origin
         self.clock = clock
         self.tls = tls
         self.session_calls = []
@@ -273,7 +274,7 @@ class Audit:
 
     @asynccontextmanager
     async def web_user(self):
-        async with httpx2.AsyncClient(base_url=self.origin, headers={"Origin": self.origin},
+        async with httpx2.AsyncClient(base_url=self.web_origin, headers={"Origin": self.web_origin},
                                      timeout=30, trust_env=False, verify=self.tls) as web:
             signup = await web.post("/api/auth/signup", json={
                 "email": f"{uuid4().hex}@example.test", "password": uuid4().hex,
@@ -282,7 +283,7 @@ class Audit:
             assert signup.status_code == 201
             assert all("secure" in x.lower() for x in signup.headers.get_list("set-cookie"))
             # Loopback fixtures use HTTP. Forward their test-only cookies explicitly.
-            if self.origin.startswith("http://"):
+            if self.web_origin.startswith("http://"):
                 web.headers["Cookie"] = "; ".join(f"{k}={v}" for k,v in signup.cookies.items())
             yield web, {"X-CSRF-Token": signup.json()["csrf_token"]}
 
@@ -359,6 +360,7 @@ class Audit:
             outcomes.append(dict(name=name, passed=failure is None, failure=failure,
                                  elapsed_ms=round((time.perf_counter()-start)*1000,2), calls=self.session_calls))
         return dict(transport="Streamable HTTP via MCP Python SDK and raw JSON-RPC",
+                    mcp_origin=self.origin, web_origin=self.web_origin,
                     protocols=sorted(self.protocol), controlled_clock=bool(self.clock),
                     policy_violations=self.violations, results=outcomes)
 
@@ -366,11 +368,17 @@ class Audit:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
+    parser.add_argument("--web-origin", help="Explicit trusted HTTPS origin for browser signup and token management.")
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--clock", type=Path, help="Clock file shared only with the disposable loopback fixture.")
     parser.add_argument("--ca-file", type=Path, help="Trusted CA for an authorized test deployment.")
     args = parser.parse_args()
+    if args.web_origin:
+        web = urlsplit(args.web_origin)
+        if (web.scheme != "https" or not web.hostname or web.username or web.password
+                or web.path not in ("", "/") or web.query or web.fragment):
+            parser.error("Use a bare HTTPS web origin.")
     url = urlsplit(args.origin)
     loopback = url.hostname in {"localhost", "127.0.0.1", "::1"}
     if (not url.hostname or url.username or url.password or url.path not in ("", "/") or url.query or url.fragment
@@ -378,7 +386,8 @@ def main():
             or (args.clock and not loopback)):
         parser.error("Use a bare HTTPS origin or loopback HTTP origin.")
     tls = ssl.create_default_context(cafile=str(args.ca_file)) if args.ca_file else True
-    report = asyncio.run(Audit(args.origin.rstrip("/"), args.dataset, args.clock, tls=tls).run())
+    report = asyncio.run(Audit(args.origin.rstrip("/"), args.dataset, args.clock, tls=tls,
+                               web_origin=args.web_origin.rstrip("/") if args.web_origin else None).run())
     with args.report.open("x",encoding="utf8") as f:
         json.dump(report,f,indent=2)
     for row in report["results"]:
