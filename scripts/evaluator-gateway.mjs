@@ -1,24 +1,26 @@
 // Optional Workers entry point. Only a real evaluator request triggers readiness.
 const origin = "https://twiggy-genie-ua67.onrender.com";
-const unavailable = () => Response.json({detail: "Service unavailable"}, {
-  status: 503, headers: {"Cache-Control": "no-store", "Retry-After": "15"},
+const unavailable = (stage) => Response.json({detail: "Service unavailable"}, {
+  status: 503, headers: {"Cache-Control": "no-store", "Retry-After": "15", "X-Gateway-Stage": stage},
 });
 
 async function ready(send, signal, pause) {
   // Render sometimes rejects multiple requests before the instance starts.
+  let status;
   for (const delay of [0, 2000, 5000, 10000, 15000, 15000, 15000]) {
     if (delay) await pause(delay);
     signal.throwIfAborted();
     const response = await send(origin + "/readyz", {
-      redirect: "manual", signal, headers: {Accept: "application/json"},
+      redirect: "manual", signal, cache: "no-store", headers: {Accept: "application/json"},
     });
+    status = response.status;
     if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
-      return (await response.json()).status === "ready";
+      return (await response.json()).status === "ready" ? null : "invalid-readiness";
     }
     await response.body?.cancel();
     if (![502, 503, 504].includes(response.status)) break;
   }
-  return false;
+  return "readiness-" + status;
 }
 
 export async function handle(request, send = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms))) {
@@ -35,15 +37,16 @@ export async function handle(request, send = fetch, pause = ms => new Promise(re
   }
   const signal = token ? AbortSignal.timeout(85000) : request.signal;
   try {
-    if (token && !await ready(send, signal, pause)) return unavailable();
+    const failure = token && await ready(send, signal, pause);
+    if (failure) return unavailable(failure);
     const response = await send(origin + url.pathname, {
       method: request.method, headers, body: request.body, redirect: "manual", signal,
       ...(request.body ? {duplex: "half"} : {}),
     });
-    if (response.status >= 300 && response.status < 400) return unavailable();
+    if (response.status >= 300 && response.status < 400) return unavailable("redirect");
     return response;
   } catch {
-    return unavailable();
+    return unavailable(signal.aborted ? "timeout" : "transport");
   }
 }
 

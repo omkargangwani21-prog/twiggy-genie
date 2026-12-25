@@ -12,6 +12,7 @@ test("cold readiness can recover without repeating token issuance", async () => 
   const pauses = [];
   const response = await handle(request("/api/eval/token"), async (url, init) => {
     calls.push(new URL(url).pathname);
+    if (url.endsWith("/readyz")) assert.equal(init.cache, "no-store");
     if (calls.length <= 2) return new Response("starting", {status: 502});
     if (calls.length === 3) return Response.json({status: "ready"});
     assert.equal(init.headers.has("authorization"), false);
@@ -23,6 +24,15 @@ test("cold readiness can recover without repeating token issuance", async () => 
   assert.deepEqual(calls, ["/readyz", "/readyz", "/readyz", "/api/eval/token"]);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal((await response.json()).token, "fixture");
+});
+
+test("exhausted readiness reports the upstream status without issuing a token", async () => {
+  const response = await handle(request("/api/eval/token"), async url => {
+    assert.equal(new URL(url).pathname, "/readyz");
+    return new Response("unavailable", {status: 502});
+  }, async () => {});
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("x-gateway-stage"), "readiness-502");
 });
 
 test("HTML readiness and ambiguous POST failures never cause replay", async () => {

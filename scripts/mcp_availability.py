@@ -35,6 +35,8 @@ async def probe(origin, *, timeout, tls=True):
             results["response_type"] = response.headers.get("content-type", "").split(";")[0]
             results["render_routing_header"] = "x-render-routing" in response.headers
             results["retry_after_present"] = "retry-after" in response.headers
+            if "x-gateway-stage" in response.headers:
+                results["gateway_stage"] = response.headers["x-gateway-stage"][:40]
             response.raise_for_status()
             token = response.json()
             if response.status_code != 200 or set(token) != {"token"} or not isinstance(token["token"], str) or not token["token"]:
