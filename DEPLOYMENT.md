@@ -40,6 +40,16 @@ python -m scripts.mcp_evaluator https://<host> --dataset $env:TWIGGY_DATASET --r
 
 The first probe checks token response shape, no-store, MCP initialization and an isolated empty cart. Its report records stage times and response status without storing the bearer. Repeat cold evidence after a separate idle interval. Run the SDK matrix, TypeScript SDK and MCP Inspector with separate test identities. Verify browser signup, CSRF-protected personal token issuance and revocation, and the persistence of Secure cookies over HTTPS.
 
+### Optional evaluator gateway
+
+On 25 December the first direct token POST on `4cf6cbb` returned HTTP 502 after 970 seconds idle. A separate retry completed in 34.72 seconds. The application had not started by the time of the first failure.
+
+The optional `scripts/evaluator-gateway.mjs` entry point handles only the evaluator token and MCP routes. It redirects the landing page to Render. A token request checks `/readyz` first, with at most one retry on a transient gateway error. It sends the token POST once after valid readiness. MCP streams pass through directly. There is no scheduled traffic. Run `node --test tests/evaluator-gateway.test.mjs` before deployment.
+
+Use a separate approved HTTPS origin only after confirming that the organizer accepts it. Verify the free plan, host and origin policy, token and MCP compatibility, shared upstream rate limits and end-to-end cold latency before supplying that origin. The 85-second token deadline is an internal limit. The organizer's timeout is unknown. The existing Render URL still has the original cold-start risk.
+
+For paid Nebius production, the private startup log line `Production usage` reports cumulative request count, input and output tokens, settled microdollars and outstanding reservations. Compare the snapshot time with provider reporting before attributing spend. The snapshot includes no user IDs, prompts or credentials.
+
 Create one simulated receipt on an isolated test identity. Keep the bearer and quote ID in memory, arrange an authorized restart without dropping the database, wait for readiness, then reuse the bearer to track the same receipt and compare replay with the original. Check the stable HTTPS origin from another network. Record build commit, environment, wall-clock timing, transport errors, rejects and policy outcomes. Inspect logs for credential exposure. Keep hosted results separate from controlled-clock regression tests.
 
 ## Operate through 31 January

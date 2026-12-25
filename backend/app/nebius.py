@@ -1,11 +1,13 @@
 """One explicitly verified shared endpoint. No provider discovery, retries or fallback."""
 import hashlib
 import json
+import logging
 import os
 from typing import Literal
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import func, select
 
 from backend.app.allowance import Review
 from backend.app.inference import InferenceReply, Usage
@@ -80,7 +82,7 @@ class NebiusAdapter:
     def initialize_production_ledger(self, engine, now):
         """Create the initial row once. Restart must preserve spending and emergency stops."""
         from backend.app.db import transaction, upsert
-        from backend.app.web_tables import inference_accounts as accounts
+        from backend.app.web_tables import inference_accounts as accounts, inference_reservations as ledger
 
         if not self.allows_paid_production or self.config.review is None:
             return
@@ -94,6 +96,16 @@ class NebiusAdapter:
             with transaction(engine, write=True) as connection:
                 connection.execute(upsert(connection, accounts).values(**row).on_conflict_do_nothing(
                     index_elements=[accounts.c.id]))
+                pending = ledger.c.settled_micro.is_(None)
+                totals = connection.execute(select(
+                    func.count().label("requests"),
+                    func.coalesce(func.sum(ledger.c.input_used), 0).label("input_tokens"),
+                    func.coalesce(func.sum(ledger.c.output_used), 0).label("output_tokens"),
+                    func.coalesce(func.sum(ledger.c.settled_micro), 0).label("settled_micro"),
+                    func.count().filter(pending).label("pending"),
+                    func.coalesce(func.sum(ledger.c.held_micro).filter(pending), 0).label("held_micro"),
+                ).where(ledger.c.account_id == self.account_id)).mappings().one()
+            logging.getLogger("uvicorn.error").info("Production usage %s", json.dumps(dict(totals)))
 
     async def extract(self, payload, max_output_tokens):
         data = json.loads(payload)
