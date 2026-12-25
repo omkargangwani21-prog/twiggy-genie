@@ -4,8 +4,11 @@ const unavailable = () => Response.json({detail: "Service unavailable"}, {
   status: 503, headers: {"Cache-Control": "no-store", "Retry-After": "15"},
 });
 
-async function ready(send, signal) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+async function ready(send, signal, pause) {
+  // Render sometimes rejects multiple requests before the instance starts.
+  for (const delay of [0, 2000, 5000, 10000, 15000, 15000, 15000]) {
+    if (delay) await pause(delay);
+    signal.throwIfAborted();
     const response = await send(origin + "/readyz", {
       redirect: "manual", signal, headers: {Accept: "application/json"},
     });
@@ -18,7 +21,7 @@ async function ready(send, signal) {
   return false;
 }
 
-export async function handle(request, send = fetch) {
+export async function handle(request, send = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   const url = new URL(request.url);
   const token = url.pathname === "/api/eval/token" && request.method === "POST";
   const mcp = url.pathname === "/mcp" && ["GET", "POST", "DELETE"].includes(request.method);
@@ -32,7 +35,7 @@ export async function handle(request, send = fetch) {
   }
   const signal = token ? AbortSignal.timeout(85000) : request.signal;
   try {
-    if (token && !await ready(send, signal)) return unavailable();
+    if (token && !await ready(send, signal, pause)) return unavailable();
     const response = await send(origin + url.pathname, {
       method: request.method, headers, body: request.body, redirect: "manual", signal,
       ...(request.body ? {duplex: "half"} : {}),

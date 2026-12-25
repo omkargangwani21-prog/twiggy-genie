@@ -9,16 +9,18 @@ const request = (path, body = "{}") => new Request("https://example.test" + path
 
 test("cold readiness can recover without repeating token issuance", async () => {
   const calls = [];
+  const pauses = [];
   const response = await handle(request("/api/eval/token"), async (url, init) => {
     calls.push(new URL(url).pathname);
-    if (calls.length === 1) return new Response("starting", {status: 502});
-    if (calls.length === 2) return Response.json({status: "ready"});
+    if (calls.length <= 2) return new Response("starting", {status: 502});
+    if (calls.length === 3) return Response.json({status: "ready"});
     assert.equal(init.headers.has("authorization"), false);
     assert.equal(init.headers.has("cookie"), false);
     assert.equal(await new Response(init.body).text(), "{}");
     return Response.json({token: "fixture"}, {headers: {"cache-control": "no-store"}});
-  });
-  assert.deepEqual(calls, ["/readyz", "/readyz", "/api/eval/token"]);
+  }, ms => pauses.push(ms));
+  assert.deepEqual(pauses, [2000, 5000]);
+  assert.deepEqual(calls, ["/readyz", "/readyz", "/readyz", "/api/eval/token"]);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal((await response.json()).token, "fixture");
 });
