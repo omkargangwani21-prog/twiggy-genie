@@ -4,14 +4,12 @@ Twiggy Genie is a simulated food-ordering service with browser accounts and a St
 
 The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
 
-## Release evidence · 25 December 2026
+## Release evidence · 26 December 2026
 
-- The contextual recommendation revision passed 166 local SQLite tests, seven Chrome flows and 18 HTTPS MCP scenarios on a fresh local PostgreSQL deployment. Four focused PostgreSQL regressions also passed. A backup restored 120 restaurants, 3,000 dishes and ten simulated orders. A controlled speech fixture covers editor behavior only. Browser speech quality is device-dependent.
-
-- Local release checks on `936e733` passed 162 SQLite tests, four gateway tests, TypeScript, Vite and six Chrome scenarios with test adapters or manual mode. The backend suite includes simulated evaluation fixtures.
-- Render `936e733` serves the browser and API with persistent Neon PostgreSQL. The same bearer and receipt survived deployment. A hosted mobile Chrome test with Qwen verified the quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
-- Cloudflare Worker `e167ac00` and Render `936e733` passed 18/18 [external scenarios](EXTERNAL_MCP.md) with separate web and MCP origins. On the previous Render revision, one first token POST took 40.22 seconds after 970 seconds of inactivity. Earlier requests failed. The organizer timeout, retries and redirect policy remain unknown.
-- The gateway works on demand. It does not run scheduled wake-ups. The hosted release may lag source changes. Check `/api/capabilities` on the kitchen for the active mode.
+- Release `15afc31` passed 166 tests on SQLite and the same 166 on local TLS PostgreSQL from an isolated source archive. The clean frontend install and production build passed. Seven Chrome flows include a controlled speech fixture. Real microphone transcription remains unverified.
+- Local HTTPS MCP passed 18/18 on PostgreSQL. A backup restored 120 restaurants, 3,000 dishes and ten simulated orders. On Render Singapore with Neon, an existing bearer and receipt survived deployment. Mobile contextual recommendations and restaurant clarification left the cart untouched.
+- Worker `e167ac00` and Render `15afc31` passed 18/18 [external scenarios](EXTERNAL_MCP.md). After 972 seconds idle the first token took 33.16 seconds. Earlier cold starts failed. Organizer timeouts, retries and redirect acceptance remain unknown. The gateway runs on demand without scheduled wake-ups.
+- On the previous release `936e733`, four gateway tests passed. Hosted mobile Chrome with Qwen verified a quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
 
 ## M6 evaluation results
 
