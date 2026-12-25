@@ -500,3 +500,18 @@ def test_recovery_is_read_only_and_expires(web, clock, elapsed):
         adapter.fixtures[select] = {"action": "add", "quantity": 2}
         turn(client, headers, "select-alternative", text=select)
         approve_selected_dish(client, adapter, headers, options[0])
+
+
+def test_smaller_portion_rechecks_listing_without_mutating_cart(web):
+    client, adapter = web
+    headers = signup(client, budget=300)
+    request = "Check D1003 for three"
+    adapter.fixtures[request] = {"action": "search", "dish": "D1003"}
+    _, miss = turn(client, headers, "too-much", text=request)
+    assert "try one portion" in payloads(miss, "text_delta")[-1]["text"]
+    _, retry = turn(client, headers, "smaller", text="What about just one serving instead?")
+    dishes = payloads(retry, "recommendations")[0]["dishes"]
+    assert [(d["dish_id"], d["quantity"]) for d in dishes] == [("D1003", 1)]
+    assert len(adapter.messages) == 1
+    assert not client.get("/api/cart").json()["items"]
+    assert not client.get("/api/orders").json()

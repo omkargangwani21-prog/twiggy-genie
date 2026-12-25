@@ -16,6 +16,7 @@ from backend.app.db import (
     restaurants, transaction, upsert,
 )
 from backend.app.identity import digest, timestamp
+from backend.app.web_tables import group_lists
 
 
 QUOTE_LIFETIME = 300
@@ -223,6 +224,8 @@ class Commerce:
             venue, lines = _venue_and_lines(connection, cart, lock=True)
             if validate:
                 _validate_cart(venue, lines, profile)
+            if not lines:
+                connection.execute(group_lists.delete().where(group_lists.c.host == owner))
             cart = _advance_cart(connection, cart, cart["restaurant_id"] if lines else None)
             return _cart_result(cart, venue, lines, profile)
 
@@ -307,6 +310,7 @@ class Commerce:
             ])
             connection.execute(order_events.insert().values(order_id=order["id"], status="PLACED", at=now))
             connection.execute(confirmations.update().where(confirmations.c.digest == key).values(consumed_at=now))
+            connection.execute(group_lists.delete().where(group_lists.c.host == owner))
             connection.execute(carts.update().where(carts.c.id == cart["id"]).values(closed_at=now))
             connection.execute(carts.insert().values(id=uuid4().hex, user_id=owner, version=cart["version"] + 1))
             return _receipt(order)

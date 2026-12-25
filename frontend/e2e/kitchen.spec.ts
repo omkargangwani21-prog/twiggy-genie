@@ -291,10 +291,18 @@ test("time suggestions and controlled dictation preserve user control", async ({
     mic.onend();
   });
   await input.fill("Show");
+  await click(p, "Read reply aloud");
   await dictate();
+  await expect(button(p, "Read reply aloud")).toBeVisible();
+  await expect(p.locator("body")).not.toHaveAttribute("data-spoken");
   await finish();
   await expect(input).toHaveValue("Show Paneer");
   await expect(p.getByText("You · Show Paneer")).toHaveCount(0);
+  await dictate();
+  await click(p, "Read reply aloud");
+  await finish();
+  await expect(input).toHaveValue("Show Paneer");
+  await click(p, "Stop reading");
   await dictate();
   await input.fill("Manual edit");
   await finish();

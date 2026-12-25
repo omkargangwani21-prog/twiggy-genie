@@ -1,31 +1,59 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, money, problem, type Dish } from "./api";
 
 export function ReadReply({ messages }: { messages: string[] }) {
+  const active = useRef<SpeechSynthesisUtterance | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState(false);
   let start = messages.length;
   while (start > 0 && !messages[start - 1].startsWith("You ·")) start--;
   const reply = messages.slice(start).join(" ");
-  useEffect(() => () => window.speechSynthesis?.cancel(), [reply]);
+  useEffect(() => {
+    function stop() {
+      if (!active.current) return;
+      active.current = null;
+      window.speechSynthesis.cancel();
+      setReading(false);
+    }
+    window.addEventListener("twiggy:dictate", stop);
+    return () => {
+      window.removeEventListener("twiggy:dictate", stop);
+      stop();
+    };
+  }, [reply]);
   if (!reply || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return null;
 
   function toggle() {
     if (reading) {
+      active.current = null;
       window.speechSynthesis.cancel();
       setReading(false);
       return;
     }
+    window.dispatchEvent(new Event("twiggy:read"));
     const speech = new SpeechSynthesisUtterance(reply.replace(/₹/g, "rupees "));
     speech.lang = "en-IN";
-    speech.onend = () => setReading(false);
+    active.current = speech;
+    speech.onend = () => {
+      if (active.current !== speech) return;
+      active.current = null;
+      setReading(false);
+    };
     speech.onerror = e => {
+      if (active.current !== speech) return;
+      active.current = null;
       setReading(false);
       if (!["canceled", "interrupted"].includes(e.error)) setError(true);
     };
     setError(false);
     setReading(true);
-    window.speechSynthesis.speak(speech);
+    try {
+      window.speechSynthesis.speak(speech);
+    } catch {
+      active.current = null;
+      setReading(false);
+      setError(true);
+    }
   }
   return <>
     <button className="pill" onClick={toggle}>{reading ? "Stop reading" : "Read reply aloud"}</button>

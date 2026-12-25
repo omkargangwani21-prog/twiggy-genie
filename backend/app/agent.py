@@ -12,7 +12,7 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import evidence, menu_evidence, resolve, venue_reference, partial_venue
+from backend.app.grounding import COUNT, count, evidence, menu_evidence, resolve, venue_reference, partial_venue
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import frequent_dish, usual_line, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
@@ -25,6 +25,24 @@ EXPLICIT_COMMANDS = {
     "replace": r"(?:please\s+)?(?:replace|swap|substitute)\b",
     "preview": r"(?:please\s+)?(?:preview|checkout|review|place (?:my|the) order|show (?:me )?(?:the )?total)\b",
 }
+
+
+def recovery_search(message, offer):
+    """Resolve only explicit, read-only replies to the previous session-bound offer."""
+    text = " ".join(message.casefold().split()).rstrip(".!?").removesuffix(" please").rstrip(",")
+    if offer.get("term") and text in {
+        "try elsewhere", "same dish elsewhere", "another restaurant", "same dish from another restaurant",
+        "try another restaurant", "dusri jagah", "kahi aur", "kahin aur",
+    }:
+        return offer["term"], offer["quantity"], None
+    if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
+                "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
+        return None, offer["quantity"], None
+    if offer.get("retry_dish"):
+        match = re.fullmatch(rf"(?:try|check|show me|what about) (?:just )?({COUNT}) (?:portions?|plates?|servings?)(?: instead)?", text)
+        if match and 0 < count(match[1]) < offer["quantity"]:
+            return offer["retry_dish"], count(match[1]), offer.get("restaurant_id")
+    return None
 
 
 def meal_now(timestamp):
@@ -164,10 +182,9 @@ class AgentWorker:
                     shown_quantity = previous.get("quantity", 1)
                 else:
                     offer = previous
-        elsewhere = (offer and offer.get("term") and not job.interrupted_approval and re.fullmatch(
-            r"(?:try elsewhere|same dish elsewhere|another restaurant|same dish from another restaurant|try another restaurant|dusri jagah|kahi aur|kahin aur)[.!]*", message.casefold()))
-        accept_search = elsewhere or (offer and not job.interrupted_approval and re.fullmatch(
-                             r"(?:yes|sure|okay|show alternatives|show me other options|haan|haan dikhao|aur options dikhao)(?:,? please)?[.!]*", message.casefold()))
+        recovery = None
+        if offer and not job.interrupted_approval:
+            recovery = recovery_search(message, offer)
         explicit = hints = evidence(message, state["shown"], shown_quantity)
         restaurant_id = None
         query = message
@@ -201,10 +218,11 @@ class AgentWorker:
                                         f"your last price for {usual.name}. I'll skip that dish.")
                 else:
                     await self.say(job, f"Skipping your usual {usual.name} and its portion variants this time.")
-        elif accept_search:
-            hints = {"action": "search", "dish": offer["term"] if elsewhere else None, "quantity": offer["quantity"]}
-            if elsewhere:
-                message = offer["term"]
+        elif recovery:
+            dish, quantity, restaurant_id = recovery
+            hints = {"action": "search", "dish": dish, "quantity": quantity}
+            if dish:
+                message = dish
         elif self.inference.enabled and not job.request.quick_command:
             names, cuisines, venues, _ = await run_in_threadpool(lambda: self.menu_terms)
             restaurant_id, query = venue_reference(message, venues)
@@ -249,7 +267,7 @@ class AgentWorker:
             history_request = True
             hints = {"action": "search", "dish": previous, "quantity": quantity}
         state["evidence"] = hints
-        if self.inference.enabled and not job.request.quick_command and not history_request and not accept_search and not preference and not partial:
+        if self.inference.enabled and not job.request.quick_command and not history_request and not recovery and not preference and not partial:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
             if query is None:
                 # Extract constraints from free-form requests before offering other branches.
@@ -272,7 +290,7 @@ class AgentWorker:
         if history_request:
             message = previous
             await self.say(job, "Checking a dish from your past orders against your current preferences.")
-        if accept_search:
+        if recovery:
             await self.say(job, "Checking alternatives under your current restrictions. Your cart is unchanged.")
         if self.resolved_observer:
             self.resolved_observer(intent)
@@ -360,7 +378,7 @@ class AgentWorker:
             await self.say(job, f"Your cart total is ₹{result.total:,.2f}.")
             return None
 
-    async def offer_alternatives(self, job, quantity, reason, term=None):
+    async def offer_alternatives(self, job, quantity, reason, term=None, *, retry_dish=None, restaurant_id=None):
         # An ID names a single listing. Offer a new search by dish family, with consent.
         if term and re.fullmatch(r"D[0-9]{4}", term.upper()):
             by_id = await run_in_threadpool(lambda: self.menu_terms[3])
@@ -368,7 +386,10 @@ class AgentWorker:
             term = name.split(" (")[0] if name else None
         await run_in_threadpool(save_shown, self.engine, job, {
             "quantity": quantity, "term": term, "session": job.session.key, "expires": self.now() + 180,
+            "retry_dish": retry_dish, "restaurant_id": restaurant_id,
         })
+        if retry_dish:
+            reason += ' Say "try one portion" to recheck the same dish.'
         if term:
             reason += f' Say "try elsewhere" to look for {term} at other restaurants.'
         await self.say(job, reason + " Would you like other dishes in your city with the same restrictions?")
@@ -408,7 +429,9 @@ class AgentWorker:
                 await self.say(job, "No other dish fits this comparison and your current restrictions. Your cart is unchanged.")
                 return None
             if restaurant_id or term:
-                await self.offer_alternatives(job, quantity, reason, term if restaurant_id else None)
+                retry = term if quantity > 1 and suggestions.budget_increase is not None else None
+                await self.offer_alternatives(job, quantity, reason, term if restaurant_id else None,
+                                              retry_dish=retry, restaurant_id=restaurant_id)
             else:
                 await self.say(job, reason + " You can review your preferences or try fewer portions.")
             return None

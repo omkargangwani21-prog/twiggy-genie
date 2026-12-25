@@ -869,7 +869,7 @@ function Kitchen({
             </form>
           )}
           {busy && <p role="status">Updating…</p>}
-          {panel === "Group order" && <GroupOrder invite={invite} busy={busy} run={run}
+          {panel === "Group order" && <GroupOrder key={invite || "host"} invite={invite} busy={busy} run={run}
             accept={async (choice) => {
               await api("/cart/items", { ...choice, quantity: 1, expected_version: cart?.version });
               changed(await api<Bag>("/cart"));

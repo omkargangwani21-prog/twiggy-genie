@@ -252,10 +252,16 @@ export function Voice({ transcript, disabled, draft }: {
   // Discard late results after a manual edit, mode change, submission or unmount.
   useEffect(() => {
     set("");
-    return () => {
+    function abort() {
       const mic = active.current;
       active.current = null;
       mic?.abort();
+      set("");
+    }
+    window.addEventListener("twiggy:read", abort);
+    return () => {
+      window.removeEventListener("twiggy:read", abort);
+      abort();
     };
   }, [draft, disabled]);
   const w = window as unknown as Record<string, new () => Speech>;
@@ -271,7 +277,7 @@ export function Voice({ transcript, disabled, draft }: {
       return;
     }
     try {
-      window.speechSynthesis?.cancel();
+      window.dispatchEvent(new Event("twiggy:dictate"));
       const mic = new Recognition();
       active.current = mic;
       mic.lang = "en-IN";

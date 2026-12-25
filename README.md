@@ -6,9 +6,11 @@ The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser an
 
 ## Group orders and voice
 
-Add a dish, open **Bag → Group order**, and create a 30-minute link. Share it privately. Up to 12 friends can sign in, open the link and each suggest one portion from that restaurant. Use **Refresh choices** to see suggestions. The host chooses which dishes to add and reviews the final cart. **End group** closes the invitation and discards pending choices. Guests need a compatible city. Check each guest’s restrictions before sharing food.
+Add a dish, open **Bag → Group order**, and create a 30-minute link. Share it privately. Up to 12 friends can sign in, open the link and each suggest one portion from that restaurant. Use **Refresh choices** to see suggestions. The host chooses which dishes to add and reviews the final cart. **End group**, emptying the bag or placing the order closes the invitation and discards pending choices. Refilling the bag requires a new link. Guests need a compatible city. Check each guest’s restrictions before sharing food.
 
-In a supported browser, dictate a draft, edit it and press Send. **Read reply aloud** speaks the latest text response on demand. Browser voice services may process data online. Approval requires the checkout controls. These features are in the local release candidate. The browser tests use controlled speech events.
+In a supported browser, dictate a draft, edit it and press Send. **Read reply aloud** speaks the latest text response on demand. Starting dictation stops playback. Starting playback discards unfinished dictation. Browser voice services may process data online. Approval requires the checkout controls. These features are in the local release candidate. The browser tests use controlled speech events.
+
+If a quantity exceeds your budget, Genie can offer a smaller serving check. Reply “Try one portion” within three minutes to see the same dish against your current limits. This search leaves your bag unchanged.
 
 ## Release evidence · 26 December 2026
 
