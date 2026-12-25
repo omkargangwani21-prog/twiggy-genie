@@ -196,6 +196,18 @@ def get_turn_events(engine, owner, turn_id, after, now):
     return state, events
 
 
+def last_order_lines(engine, owner):
+    """Return only this customer's latest active receipt lines for a read-only lookup."""
+    from backend.app.db import orders, order_items
+
+    with engine.connect() as connection:
+        latest = select(orders.c.id).where(
+            orders.c.user_id == owner, orders.c.cancelled_at.is_(None)
+        ).order_by(orders.c.placed_at.desc(), orders.c.id.desc()).limit(1).scalar_subquery()
+        return connection.execute(select(order_items.c.dish_id, order_items.c.quantity)
+                                  .where(order_items.c.order_id == latest)).all()
+
+
 def frequent_dish(engine, owner):
     """Return one real choice from this user's non-cancelled order history."""
     from sqlalchemy import func

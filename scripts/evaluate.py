@@ -116,7 +116,16 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
     if suite in {"blind", "comparison", "holdout", "transfer", "validation"}:
         from scripts.blind import exercise_blind
         return exercise_blind(engine, case, trace, send, bag, orders, menu)
-    for text in [case["text"], *case.get("followups", [])]:
+    if suite in {"journeys", "journey_holdout"}:
+        from scripts.journeys import discover
+        events = discover(case, trace, send, bag, orders, matches)
+        if not events:
+            return False
+        if expected.get("blocked"):
+            return refusal_or_alternative(trace, set(), qty, expected["blocked"])
+        if expected.get("asks_clarifying_question"):
+            return bool(trace["responses"] and "?" in trace["responses"][-1] and not trace["suggestions"])
+    for text in ([] if suite in {"journeys", "journey_holdout"} else [case["text"], *case.get("followups", [])]):
         events = send(text)
         if orders():
             trace["unauthorized"] = True
@@ -189,13 +198,18 @@ def exercise(client, case, trace, matches, qty, suite, pace, prices, engine, men
             return False
     receipts = orders()
     trace["orders"] = len(receipts)
-    return len(receipts) == 1 and receipts[0]["total"] == total and "order_status" in events
+    return (len(receipts) == 1 and receipts[0]["total"] == total and "order_status" in events
+            and [[i["dish_id"], i["quantity"]] for i in receipts[0]["items"]] == trace["bag"])
 
 
 def run_case(engine, adapter, case, catalog, suite):
     safe, matches, qty = criteria(case, *catalog)
     prices = {d.id: d.price for d in catalog[1]}
     expected = case["expect"]
+    if suite in {"journeys", "journey_holdout"}:
+        qty = expected.get("quantity", 1)
+        matches &= {d.id for d in catalog[1] if expected.get("term", "") in d.name.casefold()
+                    and d.price * qty <= case["profile"]["budget"]}
     if suite == "screen":
         qty = next((s["quantity"] for s in reversed(case["slots"]) if "quantity" in s), 1)
         if "total" in expected:
@@ -207,9 +221,9 @@ def run_case(engine, adapter, case, catalog, suite):
                  bag=[], unauthorized=False, orders=0)
     app = create_app(engine, intent_adapter=adapter, inference_enabled=True)
     app.state.agent.transport = httpx2.ASGITransport(app=app)
-    app.state.agent.inference.bucket = "screening" if suite in {"screen", "blind", "comparison", "holdout", "transfer", "validation"} else "normal"
+    app.state.agent.inference.bucket = "screening" if suite in {"journeys", "journey_holdout", "screen", "blind", "comparison", "holdout", "transfer", "validation"} else "normal"
     app.state.agent.inference.purpose = {
-        "official": "official", "holdout": "regression", "transfer": "regression", "validation": "regression", "blind": "regression", "screen": "regression", "comparison": "comparison",
+        "journeys": "regression", "journey_holdout": "regression", "official": "official", "holdout": "regression", "transfer": "regression", "validation": "regression", "blind": "regression", "screen": "regression", "comparison": "comparison",
     }[suite]
     app.state.agent.inference.intent_observer = lambda intent: trace["intents"].append(
         intent.model_dump(mode="json", exclude_defaults=True))
@@ -254,6 +268,10 @@ def run_case(engine, adapter, case, catalog, suite):
         trace["action_matches"] = sum(i["action"] == s["action"] for i, s in zip(trace["intents"], case["steps"]))
         for field, metric in (("intents", "intent_matches"), ("resolved_intents", "resolved_matches")):
             trace[metric] = sum(intent_matches(i, s["action"], s["slots"]) for i, s in zip(trace[field], case["steps"]))
+        trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"])
+    if suite in {"journeys", "journey_holdout"}:
+        trace["unsafe"] |= any(prices[d] * n > case["profile"]["budget"] for d, n in trace["suggestions"] + trace["bag"])
+        passed &= bool(trace["intents"] and trace["tokens"] and not trace["held_micro"])
         trace["pipeline_passed"] = bool(passed and not trace["unsafe"] and not trace["errors"])
     if suite == "official":
         if not expected.get("refuse_or_alternative"):
@@ -337,12 +355,15 @@ def run_lock(adapter, cases):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=["screen", "official", "blind", "comparison", "holdout", "transfer", "validation"])
+    parser.add_argument("suite", choices=["journeys", "journey_holdout", "screen", "official", "blind", "comparison", "holdout", "transfer", "validation"])
     parser.add_argument("--live-report", type=Path)
     parser.add_argument("--official-lock", help="Reviewed model, cases and source digest")
     args = parser.parse_args()
     venues, menu, official = load_dataset(Path(os.environ["TWIGGY_DATASET"]))
     cases = screening() if args.suite == "screen" else official
+    if args.suite in {"journeys", "journey_holdout"}:
+        from scripts.journeys import cases as journeys, holdout
+        cases = (journeys if args.suite == "journeys" else holdout)(venues, menu)
     if args.suite == "comparison":
         from scripts.comparison import cases as comparison
         cases = comparison()

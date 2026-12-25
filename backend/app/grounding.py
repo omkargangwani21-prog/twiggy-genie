@@ -19,7 +19,7 @@ def count(word):
     return int(word) if word.isdigit() else NUMBER_WORDS[word]
 
 
-def evidence(message, shown):
+def evidence(message, shown, shown_quantity=1):
     text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
     ids = re.findall(rf"\b{ID}\b", text)
     reverse = re.fullmatch(rf"(?:(?:can|could|would) you )?(?:please )?put ({ID}) in place of ({ID})", text)
@@ -39,10 +39,16 @@ def evidence(message, shown):
         return {"action": "clarify"}
     correction = re.fullmatch(CORRECTION, text)
     absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
+    if not absolute:
+        absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT}) (?:plates?|portions?|servings?) (?:rakhna|rakho|kar do)", text)
     if absolute:
         correction = absolute
+    if not correction:
+        correction = re.fullmatch(
+            rf"(?:actually|sorry|correction|change that to|make that),? ({COUNT}) (?:servings?|plates?|portions?|pieces?)", text,
+        )
     if correction:
-        n = count(correction[1] or correction[2])
+        n = count(next(value for value in correction.groups() if value))
         return ({"action": "set_quantity", "quantity": n, "target": None, "dish": None}
                 if 1 <= n <= 99 else {"action": "clarify"})
     if re.fullmatch(rf"(?:preview|review|checkout)(?: {BAG}| (?:my |the )?order)?|show (?:me )?(?:the )?total", text):
@@ -53,14 +59,20 @@ def evidence(message, shown):
         rf"(?:add|put) (?:({COUNT}) of )?(?:the )?(first|second|third|fourth|fifth)"
         rf"(?: one| option| dish)?(?: (?:to|in|into) {BAG})?", text,
     )
+    hindi = re.fullmatch(r"(pehla|pehli|dusra|doosra|teesra) (?:wala|wali|option) (?:cart mein |cart me )?add kar (?:do|dena)", text)
+    if hindi:
+        index = {"pehla": 0, "pehli": 0, "dusra": 1, "doosra": 1, "teesra": 2}[hindi[1]]
+        if index >= len(shown):
+            return {"action": "clarify"}
+        return {"action": "add", "dish": shown[index], "quantity": shown_quantity, "target": None}
     if ordinal:
-        quantity = count(ordinal[1] or "1")
+        quantity = count(ordinal[1]) if ordinal[1] else shown_quantity
         index = ("first", "second", "third", "fourth", "fifth").index(ordinal[2])
         if index >= len(shown) or not 1 <= quantity <= 99:
             return {"action": "clarify"}
         return {"action": "add", "dish": shown[index], "quantity": quantity, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
-        return {"action": "add", "dish": shown[0], "quantity": 1} if len(shown) == 1 else {"action": "clarify"}
+        return {"action": "add", "dish": shown[0], "quantity": shown_quantity} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
     hints = {}

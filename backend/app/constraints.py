@@ -44,8 +44,9 @@ class Intent(StrictModel):
 DIETS = ("nonveg", "eggetarian", "veg", "jain")
 CITIES = {city.casefold(): city for city in get_args(City)}
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
                 "ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5}
-QUANTITY_PATTERN = r"\b(\d+|one|two|three|four|five|ek|do|teen|chaar|paanch)\b"
+QUANTITY_PATTERN = r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\b"
 LIMIT = re.compile(r"\b(under|below|less than|up to|at most|within|budget is)\s*(?:₹|rs\.?\s*)?\s*(\d{1,6}(?:\.\d{1,2})?)(?!\d|\.\d)")
 EXCLUSION = re.compile(r"\b(?:no|without|avoid|exclude|allergic\s+to|(?:cannot|can['’]t)\s+(?:have|eat))\s+([a-z][a-z _-]{0,80})")
 

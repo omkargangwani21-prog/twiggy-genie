@@ -14,7 +14,7 @@ from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, cont
 from backend.app.contract import Failure
 from backend.app.grounding import evidence, menu_evidence, resolve, venue_reference
 from backend.app.inference import InferenceUnavailable
-from backend.app.turns import frequent_dish, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
+from backend.app.turns import frequent_dish, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
 
 EXPLICIT_COMMANDS = {
@@ -145,21 +145,27 @@ class AgentWorker:
         # Consume it once and never include session-bound metadata in the model payload.
         previous = state.pop("shown")
         state["shown"] = []
+        shown_quantity = 1
         offer = None
         if previous:
             await run_in_threadpool(save_shown, self.engine, job, [])
             if isinstance(previous, dict) and previous["expires"] > self.now() and previous["session"] == job.session.key:
                 if "ids" in previous:
                     state["shown"] = previous["ids"]
+                    shown_quantity = previous.get("quantity", 1)
                 else:
                     offer = previous
-        accept_search = (offer and not job.interrupted_approval and re.fullmatch(
-                             r"(?:yes|sure|okay|show alternatives|haan)(?:,? please)?[.!]*", message.casefold()))
-        explicit = hints = evidence(message, state["shown"])
+        elsewhere = (offer and offer.get("term") and not job.interrupted_approval and re.fullmatch(
+            r"(?:try elsewhere|same dish elsewhere|another restaurant|kahi aur|kahin aur)[.!]*", message.casefold()))
+        accept_search = elsewhere or (offer and not job.interrupted_approval and re.fullmatch(
+                             r"(?:yes|sure|okay|show alternatives|show me other options|haan|haan dikhao|aur options dikhao)(?:,? please)?[.!]*", message.casefold()))
+        explicit = hints = evidence(message, state["shown"], shown_quantity)
         restaurant_id = None
         query = message
         if accept_search:
-            hints = {"action": "search", "dish": None, "quantity": offer["quantity"]}
+            hints = {"action": "search", "dish": offer["term"] if elsewhere else None, "quantity": offer["quantity"]}
+            if elsewhere:
+                message = offer["term"]
         elif self.inference.enabled and not job.request.quick_command:
             names, cuisines, venues = await run_in_threadpool(lambda: self.menu_terms)
             restaurant_id, query = venue_reference(message, venues)
@@ -180,13 +186,27 @@ class AgentWorker:
             r"(?:(?:show|suggest|find|recommend)(?: me)? )?(?:my usual(?: dish)?|my most ordered dish|what do i usually order)[?.!]*",
             message.casefold(),
         )
-        if history_request:
-            previous = await run_in_threadpool(frequent_dish, self.engine, job.session.owner)
+        recent = re.fullmatch(
+            r"(?:(?:show|repeat|reorder|check)(?: me)? my (?:last|previous) order|what did i order last time|pichla order dikhao)[?.!]*",
+            message.casefold(),
+        )
+        if recent or history_request:
+            quantity = 1
+            if recent:
+                lines = await run_in_threadpool(last_order_lines, self.engine, job.session.owner)
+                if len(lines) > 1:
+                    await self.say(job, "Your last order had several dishes. Which ID should I check? "
+                                   + ", ".join(f"{n} × {dish}" for dish, n in lines))
+                    return
+                previous, quantity = lines[0] if lines else (None, 1)
+            else:
+                previous = await run_in_threadpool(frequent_dish, self.engine, job.session.owner)
             if not previous:
                 await self.say(job, "I don't have any non-cancelled orders to go on. Which dish would you like?")
                 return
             # Resolve history on the server. Never send order history to the provider.
-            hints = {"action": "search", "dish": previous, "quantity": 1}
+            history_request = True
+            hints = {"action": "search", "dish": previous, "quantity": quantity}
         state["evidence"] = hints
         if self.inference.enabled and not job.request.quick_command and not history_request and not accept_search:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
@@ -286,10 +306,12 @@ class AgentWorker:
             await self.say(job, f"Your cart total is ₹{result.total:,.2f}.")
             return None
 
-    async def offer_alternatives(self, job, quantity, reason):
+    async def offer_alternatives(self, job, quantity, reason, term=None):
         await run_in_threadpool(save_shown, self.engine, job, {
-            "quantity": quantity, "session": job.session.key, "expires": self.now() + 180,
+            "quantity": quantity, "term": term, "session": job.session.key, "expires": self.now() + 180,
         })
+        if term:
+            reason += f' Say "try elsewhere" to look for {term} at other restaurants.'
         await self.say(job, reason + " Would you like other dishes in your city with the same restrictions?")
 
     async def recommend(self, job, client, intent, message, hints, restaurant_id=None):
@@ -305,13 +327,14 @@ class AgentWorker:
                                       restaurant_id=restaurant_id)
         if isinstance(suggestions, Failure):
             if restaurant_id and suggestions.error.code in {"WRONG_CITY", "RESTAURANT_CLOSED", "RESTAURANT_NOT_FOUND"}:
-                await self.offer_alternatives(job, quantity, suggestions.error.message)
+                await self.offer_alternatives(job, quantity, suggestions.error.message, term)
                 return None
             return suggestions.error.model_dump()
         dishes = suggestions.dishes
         if dishes:
             await run_in_threadpool(save_shown, self.engine, job, {
-                "ids": [dish.dish_id for dish in dishes], "session": job.session.key, "expires": self.now() + 180,
+                "ids": [dish.dish_id for dish in dishes], "quantity": quantity,
+                "session": job.session.key, "expires": self.now() + 180,
             })
         await self.event(job, "recommendations", suggestions.model_dump(mode="json"))
         if not dishes:
@@ -323,7 +346,7 @@ class AgentWorker:
                 factor = f" The closest match needs {suggestions.extra_eta_minutes} more estimated minutes."
             reason = "No matching dish fits your current requirements." + factor
             if restaurant_id or term:
-                await self.offer_alternatives(job, quantity, reason)
+                await self.offer_alternatives(job, quantity, reason, term if restaurant_id else None)
             else:
                 await self.say(job, reason + " You can review your preferences or try fewer portions.")
             return None

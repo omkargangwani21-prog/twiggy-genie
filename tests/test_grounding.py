@@ -198,6 +198,37 @@ def test_mixed_or_mutating_request_retains_unknown_flag(message):
     assert parse(message, unknown_allergy=True).unknown_allergy
 
 
+@pytest.mark.parametrize("message,qty", [("Correction, eight plates", 8), ("Make that eleven pieces", 11),
+                                         ("Set the quantity to six", 6), ("Sorry, two portions", 2)])
+def test_absolute_revision_ignores_fabricated_target(message, qty):
+    value = parse(message, "add", target="mango", quantity=1)
+    assert (value.action, value.quantity, value.target) == ("set_quantity", qty, None)
+    assert evidence(message + " or four", []).get("action") != "set_quantity"
+
+
+def test_recovery_preserves_dish_without_adding(web):
+    client, adapter = web
+    headers = signup(client)
+    message = "Find aloo paratha from Desi Darbar 65"
+    adapter.fixtures[message] = {"action": "add", "dish": "burger"}
+    _, first = turn(client, headers, "closed-dish", text=message)
+    assert "try elsewhere" in payloads(first, "text_delta")[-1]["text"]
+    _, retry = turn(client, headers, "widen", text="kahin aur")
+    options = payloads(retry, "recommendations")[0]["dishes"]
+    assert options and all("aloo paratha" in item["name"].lower() for item in options)
+    assert not client.get("/api/cart").json()["items"]
+
+
+def test_followup_preserves_portions_and_requires_one_selection():
+    shown = ["D8321", "D8322"]
+    assert evidence("Put the second dish in my bag", shown, 4)["quantity"] == 4
+    assert evidence("Add two of the first", shown, 4)["quantity"] == 2
+    assert evidence("add that", shown, 4)["action"] == "clarify"
+    assert evidence("doosra wala add kar do", shown, 4)["dish"] == shown[1]
+    assert evidence("pehla option add kar do", [], 4)["action"] == "clarify"
+    assert evidence("sirf chaar plates rakho", [])["quantity"] == 4
+
+
 def test_history_read_is_private_and_rechecks_rules(web, engine):
     from backend.app.turns import frequent_dish
     client, adapter = web
@@ -211,6 +242,9 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     assert frequent_dish(engine, "other-user") is None
     _, events = turn(client, headers, "d", text="My usual")
     assert payloads(events, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
+    _, recent = turn(client, headers, "recent", text="Pichla order dikhao")
+    assert payloads(recent, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
+    assert not client.get("/api/cart").json()["items"]
     turn(client, headers, "e", text="no milk")
     _, events = turn(client, headers, "f", text="What do I usually order?")
     assert not payloads(events, "recommendations")[0]["dishes"]

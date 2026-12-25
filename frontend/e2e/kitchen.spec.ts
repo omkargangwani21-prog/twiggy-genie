@@ -248,6 +248,11 @@ test("quick commands complete an approved mobile checkout with inference off", a
   await click(p, "My usual");
   await expect(p.getByText(/from your past orders/)).toBeVisible();
   await expect(button(p, "Bag · 0")).toBeVisible();
+  await input.fill("Show my last order");
+  await input.press("Enter");
+  await ready(p);
+  await expect(p.getByText(/from your past orders/)).toHaveCount(2);
+  await expect(button(p, "Bag · 0")).toBeVisible();
   await expect(updates).toContainText("ACCEPTED", {timeout: 17000});
   await click(p, "Use menu search");
   await expect(p.getByLabel("Search dishes")).toBeFocused();
