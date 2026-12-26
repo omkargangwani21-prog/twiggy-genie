@@ -748,3 +748,25 @@ def test_hinglish_unclear_corrections_never_commit(web):
         assert payloads(events, "text_delta")
         assert not payloads(events, "tool_started")
     assert not client.get("/api/orders").json()
+
+
+@pytest.mark.parametrize("message,mild", [
+    ("Please show me mild dishes", True),
+    ("Only mild snacks", True),
+    ("Something tikha please", False),
+    ("Suggest spicy options", False),
+])
+def test_heat_preference_alone_browses_without_writing(web, message, mild):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures[message] = {"action": "clarify", "dish": "unknown"}
+    _, events = turn(client, headers, "heat", text=message)
+    choices = payloads(events, "recommendations")[0]["dishes"]
+    assert choices and all(d["spice_level"] <= 1 if mild else d["spice_level"] >= 3 for d in choices)
+    assert not client.get("/api/cart").json()["items"]
+    assert not client.get("/api/orders").json()
+
+
+def test_heat_preference_does_not_swallow_ambiguity_or_exclusions():
+    for message in ("not mild", "mild or spicy?", "mild snacks without peanuts", "add spicy food"):
+        assert "max_spice" not in evidence(message, [])

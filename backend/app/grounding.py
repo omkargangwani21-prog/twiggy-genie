@@ -22,6 +22,15 @@ def count(word):
 
 def evidence(message, shown, shown_quantity=1):
     text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
+    # A standalone heat preference is sufficient for read-only discovery.
+    heat = re.fullmatch(
+        r"(?:(?:show me|find|suggest|recommend) )?(?:(?:only|something|anything) )?"
+        r"(mild|spicy|teekha|tikha)(?: (?:food|dishes|options|meals|snacks))?(?: only)?", text,
+    )
+    if heat:
+        mild = heat[1] == "mild"
+        return {"action": "search", "dish": None, "target": None, "quantity": 1,
+                "max_spice": 1 if mild else None, "min_spice": None if mild else 3}
     ids = re.findall(rf"\b{ID}\b", text)
     reverse = re.fullmatch(rf"(?:(?:can|could|would) you )?(?:please )?put ({ID}) in place of ({ID})", text)
     if reverse and reverse[1] != reverse[2]:
