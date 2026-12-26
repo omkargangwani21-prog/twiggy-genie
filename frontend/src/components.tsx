@@ -238,7 +238,9 @@ type Speech = {
   start(): void;
   abort(): void;
   lang: string;
-  onresult: (event: { results: { transcript: string }[][] }) => void;
+  maxAlternatives: number;
+  interimResults: boolean;
+  onresult: (event: { results: (ArrayLike<{ transcript: string }> & { isFinal?: boolean })[] }) => void;
   onerror: (event?: { error: string }) => void;
   onend: () => void;
 };
@@ -261,9 +263,11 @@ export function Voice({ transcript, disabled, draft }: {
 }) {
   const active = useRef<Speech | null>(null);
   const [status, set] = useState("");
+  const [choices, offer] = useState<{ original: string; draft: string; others: string[] }>();
   // Discard late results after a manual edit, mode change, submission or unmount.
   useEffect(() => {
     set("");
+    offer(previous => !disabled && previous?.draft === draft ? previous : undefined);
     function abort() {
       const mic = active.current;
       active.current = null;
@@ -279,7 +283,7 @@ export function Voice({ transcript, disabled, draft }: {
   const w = window as unknown as Record<string, new () => Speech>;
   const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition;
   if (!Recognition) return null;
-  const listening = status === "Listening…";
+  const listening = active.current !== null;
   function toggle() {
     if (active.current) {
       const mic = active.current;
@@ -289,17 +293,29 @@ export function Voice({ transcript, disabled, draft }: {
       return;
     }
     try {
+      offer(undefined);
       window.dispatchEvent(new Event("twiggy:dictate"));
       const mic = new Recognition();
       active.current = mic;
       mic.lang = "en-IN";
+      mic.maxAlternatives = 3;
+      mic.interimResults = true;
       mic.onresult = (e) => {
         if (active.current !== mic) return;
+        const result = e.results[0];
+        const words = result?.[0]?.transcript.trim();
+        if (result?.isFinal === false) {
+          set(words ? "Hearing “" + words + "”…" : "Listening…");
+          return;
+        }
         active.current = null;
-        const words = e.results[0]?.[0]?.transcript.trim();
         if (!words) return set("No speech detected. Please try again.");
         set("");
-        transcript(draft ? draft.trimEnd() + " " + words : words);
+        const original = draft ? draft.trimEnd() + " " : "";
+        const others = Array.from(new Set(Array.from(result, item => item.transcript.trim())))
+          .filter(item => item && item !== words).slice(0, 2);
+        if (others.length) offer({original, draft: original + words, others});
+        transcript(original + words);
       };
       mic.onerror = (event) => {
         if (active.current !== mic) return;
@@ -331,6 +347,18 @@ export function Voice({ transcript, disabled, draft }: {
         <Mic size={20} />
       </button>
       {status && <span role="status" className="voice">{status}</span>}
+      {choices && choices.draft === draft && !disabled && (
+        <span role="group" aria-label="Alternative transcripts" className="voice">
+          Did you mean
+          {choices.others.map(words => (
+            <button type="button" className="pill" key={words} onClick={() => {
+              offer(undefined);
+              transcript(choices.original + words);
+            }}>{words}</button>
+          ))}
+          <button type="button" onClick={() => offer(undefined)}>Keep draft</button>
+        </span>
+      )}
     </>
   );
 }

@@ -308,6 +308,29 @@ test("time suggestions and controlled dictation preserve user control", async ({
   await input.fill("Manual edit");
   await finish();
   await expect(input).toHaveValue("Manual edit");
+  await p.setViewportSize({width: 320, height: 640});
+  await input.fill("Find");
+  await dictate();
+  const alternatives = (final: boolean) => p.evaluate(isFinal => {
+    const mic = (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech;
+    mic.onresult({results: [Object.assign(
+      [{transcript: "some oats"}, {transcript: "samosa"}, {transcript: "samosa"}], {isFinal}
+    )]});
+  }, final);
+  await alternatives(false);
+  await expect(p.getByText(/Hearing.*some oats/)).toBeVisible();
+  await expect(input).toHaveValue("Find");
+  await alternatives(true);
+  await expect(input).toHaveValue("Find some oats");
+  await expect(button(p, "samosa")).toHaveCount(1);
+  await expect(button(p, "samosa")).toBeInViewport();
+  await click(p, "samosa");
+  await expect(input).toHaveValue("Find samosa");
+  await expect(p.getByText("You · Find samosa")).toHaveCount(0);
+  await dictate();
+  await alternatives(true);
+  await input.fill("Manual edit");
+  await expect(p.getByRole("group", {name: "Alternative transcripts"})).toHaveCount(0);
   await dictate();
   await click(p, "Stop dictation");
   await finish();
