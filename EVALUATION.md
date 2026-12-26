@@ -1,5 +1,9 @@
 # Evaluation | 26 December 2026
 
+## Recovery across restaurants
+
+Local Qwen with the same setup below. Six cities, one over-budget listing per city, a request for another restaurant, then scripted selection and explicit checkout. The first run passed 5/6 (17 model requests, 37 tool calls). A Delhi availability question was interpreted as a cart lookup. After tightening read-only grounding, that case passed on replay (1/1). A separate transfer run with six different listing IDs and new wording passed 6/6 (18 model requests, 42 tool calls). All six reached a single approved receipt. No critical policy violation was observed. These checks reuse the same task structure and do not change the official 34/40 sample score.
+
 ## Additional live checks · 26 December
 
 Separate, developer-authored local Qwen checks used the official catalogue, real inference with `food-intent-6`, in-process MCP and scripted customer selections and approvals. Each purchase required an exact cart, no earlier order, the applicable approval stages and one matching receipt. Non-purchase cases required clarification or an explicit negative lookup. No unauthorized placement or critical violation was observed. These small sets have different case mixes and controller versions.

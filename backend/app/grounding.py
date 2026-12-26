@@ -102,7 +102,8 @@ def evidence(message, shown, shown_quantity=1):
                            and re.search(r"\b(?:cost|price|pay)\b", text)))
         availability = re.fullmatch(
             rf"(?:(?:(?:can|could|would) you )?(?:please )?(?:check|see|tell me) (?:if|whether) )?"
-            rf"(?:(?:i (?:can|could)|(?:can|could|may) i) (?:get|have|eat|order) {ID}|"
+            rf"(?:(?:do you|does anyone) (?:have|offer|serve|carry) {ID}|"
+            rf"(?:i (?:can|could)|(?:can|could|may) i) (?:get|have|eat|order) {ID}|"
             rf"(?:is {ID}|{ID} is) (?:available|eligible|allowed|in stock))"
             rf"(?: (?:for me|today|tonight|right now|now))?", text,
         )

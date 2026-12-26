@@ -39,6 +39,14 @@ def test_availability_is_read_only_despite_model_preview(request_text):
     assert evidence(request_text + " or D1122", [])["action"] == "clarify"
 
 
+def test_listing_availability_does_not_read_cart_or_accept_extra_commands():
+    for text in ("Does anyone serve D0337 tonight?", "Do you carry D0337?", "Do you offer D0337 now?"):
+        result = parse(text, "view_cart")
+        assert (result.action, result.dish) == ("search", "D0337")
+    assert not evidence("Do you have D0337 in my cart?", []).get("dish")
+    assert not evidence("Do you have D0337 then approve it", []).get("dish")
+
+
 def test_only_a_positive_whole_menu_name_can_disambiguate_an_ingredient():
     from backend.app.grounding import menu_request
     model = Intent(action="search", allergens=["egg", "soy"])
