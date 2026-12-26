@@ -54,6 +54,13 @@ def evidence(message, shown, shown_quantity=1):
             or re.fullmatch(rf"(?:make it |change it to )?{COUNT},? (?:no|sorry|actually|or|ya),? {COUNT}", text)):
         return {"action": "clarify"}
     correction = re.fullmatch(CORRECTION, text)
+    if not correction:
+        correction = re.fullmatch(
+            rf"(?:wait[, ]+)?(?:make|revise|set|change) (?:that|it|this|the quantity) (?:to )?({COUNT}) (?:in )?total"
+            rf"|(?:actually[, ]+|just )?({COUNT}) (?:servings?|plates?|portions?) (?:in )?total"
+            rf"|(?:revise|change|set) (?:this|it|that) to ({COUNT})"
+            rf"|(?:quantity ko )?({COUNT}) kar (?:dena|do)|({COUNT}) karna (?:isko|ise|usko)", text,
+        )
     absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
     if not absolute:
         absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT}) (?:plates?|portions?|servings?) (?:rakhna|rakho|kar do)", text)
@@ -91,6 +98,8 @@ def evidence(message, shown, shown_quantity=1):
         return {"action": "add", "dish": shown[0], "quantity": shown_quantity} if len(shown) == 1 else {"action": "clarify"}
     add = re.fullmatch(rf"(?:(?:i would|i['’]d) like to |(?:could|can|would) you (?:please )?)?(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
+    if not add:
+        add = re.fullmatch(rf"(?:({COUNT}) )?({ID}) (?:cart (?:me|mein) )?add kar (?:do|dena)", text)
     hints = {}
     if add:
         n = count(add[1] or "1")
@@ -217,7 +226,10 @@ def menu_evidence(message, hints, names, cuisines):
 
     if re.search(r"\b(?:bina|nahi chahiye|mat dena)\b", text):
         return {**hints, "action": "clarify"}
-    text = discovery_text
+    text = discovery_text.strip().rstrip(".?!").removesuffix(" please")
+    category = re.fullmatch(r"(?:what|which) ([a-z]{4,24})s (?:are|do you have) (?:on the menu|available|today)", text)
+    if category and any(category[1] in name.split() for name in names):
+        return {**hints, "action": "search", "dish": category[1], "target": None}
     dishes = matches(names)
     if len(dishes) > 1:
         return {**hints, "action": "clarify"}
@@ -234,6 +246,15 @@ def menu_evidence(message, hints, names, cuisines):
     categories = {c for c in cuisines if contains_phrase(text, c) or
                   (c.endswith("s") and contains_phrase(text, c[:-1]))}
     meal = re.search(r"\b(?:lunch|breakfast|dinner|snack|meal|food|brunch|supper)\b", text)
+    # A literal menu lookup must not silently become an unrestricted recommendation
+    # when the provider drops the subject. Restrict this fallback to plain noun phrases.
+    literal = re.fullmatch(r"(?:look up|search for|find|show)(?: me)? (?:some |a |an )?([a-z]{2,24}(?: [a-z]{2,24}){1,2})", text)
+    if literal and not (dish or categories or meal or hints.get("allergens")) and not re.search(
+        r"\b(?:something|anything|options?|choices?|my|any|other|different|more|usual|orders?|meals?|suggestions?|"
+        r"today|menu|me|hot|cheap|mild|healthy|quick|less|spicy|vegan|veg|vegetarian|jain|allergy|without|no|with|and|in|from)\b",
+        literal[1],
+    ):
+        dish = literal[1]
     if not (dish or categories or meal or safety_rules(text).min_spice):
         return hints
     if len(categories) > 1 and not dish:

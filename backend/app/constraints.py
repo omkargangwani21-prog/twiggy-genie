@@ -99,11 +99,16 @@ def exclusive_limit(match):
     )
 
 
+NAMED_BUDGET = re.compile(
+    r"(?<![\w.,])((?:₹|rs\.?)?\s*)(\d{1,6}(?:\.\d{1,2})?)(?:[ -]rupees?|[ -]inr)?\s+(?:total )?budget\b"
+)
+
+
 def monetary_limit(text):
     for match in LIMIT.finditer(text):
         if not re.match(r"\s*(?:min(?:ute)?s?|hours?)\b", text[match.end():]):
             return match
-    return SUFFIX_LIMIT.search(text) or HINDI_LIMIT.search(text)
+    return SUFFIX_LIMIT.search(text) or HINDI_LIMIT.search(text) or NAMED_BUDGET.search(text)
 
 
 def safety_rules(text):

@@ -807,3 +807,27 @@ def test_separate_menu_terms_from_supported_exclusions():
     found = menu_evidence(text, evidence(text, []), {"mushroom soup"}, set())
     assert found["dish"] == "mushroom soup" and "dairy" in found["allergens"]
     assert not menu_evidence("avoid mushroom soup", {}, {"mushroom soup"}, set())
+
+
+def test_named_currency_budget_is_persistent_not_a_count():
+    for phrase in ("₹316 budget", "316-rupee budget", "316 rupees total budget"):
+        text = "Suggest lunch on a " + phrase
+        assert safety_rules(text).budget_paise == 31600
+        assert evidence(text, [])["price_limit"] == "316"
+    assert safety_rules("under 31 minutes").budget_paise is None
+
+
+def test_explicit_counts_and_listing_last_commands():
+    for phrase in ("Make this 6 in total", "Change it to six", "Actually, 6 servings total"):
+        hints = evidence(phrase, [])
+        assert hints["action"] == "set_quantity" and hints["quantity"] == 6 and hints["target"] is None
+    assert evidence("D4321 cart mein add kar dena", [])["action"] == "add"
+    assert evidence("D4321 add kar do ya D1234", []).get("action") != "add"
+    from backend.app.grounding import menu_evidence
+    assert menu_evidence("Which soups are available?", {}, {"red soup"}, set())["dish"] == "soup"
+
+
+def test_unseen_menu_lookup_cannot_become_generic_recommendations():
+    from backend.app.grounding import menu_evidence
+    assert menu_evidence("Search for mango ravioli", {}, set(), set())["dish"] == "mango ravioli"
+    assert not menu_evidence("Show my orders", {}, set(), set())
