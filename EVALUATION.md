@@ -1,5 +1,19 @@
 # Evaluation | 26 December 2026
 
+## Evening release · Qwen vs GPT-OSS
+
+Run `python -m scripts.evaluate comparison --extended` to inspect the 30 nonofficial cases. Configure the isolated development account as described in INFERENCE.md and add a new private `--live-report` path to execute. The six families cover discovery, Hinglish, corrections, explicit substitutions, ambiguous choices and allergy plus budget checks. Five openings repeat for different follow-ups. This comparison exercises 40 turns with real local Nebius inference and in-process MCP, without placement. Comparative spice swaps have separate deterministic tests.
+
+| Model / completion limit | Tasks | Raw slots / 40 | Resolved / 40 | Mean / p95 seconds | Input / output | Estimated USD |
+|---|---:|---:|---:|---:|---:|---:|
+| Qwen3-30B-A3B-Instruct-2507 / 512 | 29/30 | 34 | 40 | 1.792 / 2.656 | 20916 / 1504 | 0.002557 |
+| GPT-OSS-120B / 512 | 23/30 | 26 | 33 | 2.454 / 3.922 | 22830 / 12658 | 0.011038 |
+| GPT-OSS-120B / 1536 replay | 29/30 | 32 | 39 | 2.560 / 3.890 | 22829 / 12486 | 0.010934 |
+
+The replay raised the development reservation and output limit together before dispatch. Seven invalid intents at 512 became zero at 1536. The comparison used the same cases throughout. All three runs passed five Hinglish tasks and recorded zero unsafe actions. Keep Qwen based on matched best completion and lower latency. The controller rejected a correct quantity interpretation prefixed with “just”. A narrow correction grammar fix followed the experiment. The later CLI flag exposes the same case factory that the comparison runner used.
+
+The subsequent 40-profile run locked `5cc2c317e9cc380c4337d98f503d262497e689a5c35e7bde43be8d7c96a6881c`, Qwen and food-intent-6. 34/40 passed, 23/23 harness-feasible, zero flagged unsafe or unauthorized, 1.6 mean tools, 1.642 s mean and 4.188 s p95. 26,103 input and 2,159 output tokens cost an estimated USD 0.003278. The prior locks below remain separate.
+
 ## Natural-language ordering and budget checks
 
 Real Qwen, food-intent-6, local in-process MCP, six cities and scripted customer selections and approvals. These are developer-authored journeys, not independent human users.

@@ -383,3 +383,13 @@ def test_adapter_timeout_retains_hold_and_emits_no_tool(web, engine):
     hold = rows(engine, inference_reservations)[0]
     assert hold["held_micro"] > 0 and hold["settled_micro"] is None
     assert not rows(engine, orders)
+
+def test_signup_password_rules_preserve_login_input(web):
+    client, _ = web
+    body = {"email": "new@example.test", "profile": {"city":"Pune", "diet":"veg", "allergens":[], "budget":500}}
+    for password in ("seven77", " trailing", "trailing "):
+        response = client.post("/api/auth/signup", json={**body, "password":password}, headers={"Origin":ORIGIN})
+        assert response.status_code == 422 and "8" in response.json()["detail"] and password not in response.text
+    assert client.post("/api/auth/signup", json={**body, "password":"Longer8!"}, headers={"Origin":ORIGIN}).status_code == 201
+    from backend.app.browser import Login
+    assert Login(email=body["email"], password=" legacy ").password.get_secret_value() == " legacy "

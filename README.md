@@ -1,5 +1,11 @@
 # Twiggy Genie
 
+## Release checks · 26 December
+
+- On the local Qwen controller, the locked public sample produced **34/40** successes across 13 distinct opening messages, zero flagged violations or unauthorized orders, 1.6 tool calls per profile, mean 1.642 s, p95 4.188 s and estimated USD 0.003278 total. Six profiles classified infeasible are still counted as failures. See [method and comparison](EVALUATION.md).
+- Try “Paneer under ₹250” or “250 ke andar paneer dikhao”. After adding one paneer line, ask “Swap the paneer for something less spicy”. Available alternatives can be selected with “swap option 1”. The same-restaurant comparison preserves quantity and checks the cart version. Review the new total before approving.
+- The frontend production build and nine local Chrome scenarios passed with controlled adapters. SQLite and disposable TLS PostgreSQL each passed 197/198 on the first run. A test password overlapped the words of a generic validation message. After rewording it, six affected checks passed on both databases. Four gateway tests passed. Earlier dated checks below have different scopes.
+
 Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
 
 The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
@@ -58,7 +64,7 @@ The personalized shortcuts use server-side lookups and MCP. They do not require 
 
 ### Judge access
 
-Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a fresh email such as `review-unique@example.test` with a password of at least 12 characters. These are isolated simulated accounts. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
+Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a fresh email such as `review-unique@example.test` with a password of 8–128 characters and no leading or trailing spaces. These are isolated simulated accounts. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
 
 For local browser tests, activate the Python virtual environment and set
 `TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with

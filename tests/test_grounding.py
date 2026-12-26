@@ -670,3 +670,43 @@ def test_new_venue_recovery_across_cities(web, dataset, city, reply):
     assert options and all(d["dish_id"] in eligible for d in options)
     assert len(adapter.messages) == 1
     assert not client.get("/api/cart").json()["items"] and not client.get("/api/orders").json()
+
+@pytest.mark.parametrize("query", ["Paneer below Rs 250", "250 ke andar paneer dikhao", "Paneer 250 se kam mein"])
+def test_food_family_survives_model_omission(web, query):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures[query] = {"action": "search"}
+    _, response = turn(client, headers, "family", text=query)
+    rows = payloads(response, "recommendations")[0]["dishes"]
+    assert rows and all("paneer" in d["name"].casefold() and d["price"] < 250 for d in rows)
+    assert not client.get("/api/cart").json()["items"]
+
+
+def test_hindi_limits_and_quantity():
+    assert safety_rules("275 se kam").budget_paise == 27499
+    assert safety_rules("350 se zyada nahi").budget_paise == 35000
+    assert safety_rules("kuch tikha").min_spice == 3
+    assert safety_rules("kam teekha").max_spice == 2
+    assert evidence("Just change the quantity to four", [])["quantity"] == 4
+    assert evidence("Isko teen kar do", [])["quantity"] == 3
+
+def test_comparison_needs_explicit_choice_and_preserves_quantity(web, engine):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures["Add two D1003"] = {"action": "add", "dish": "D1003", "quantity": 2}
+    turn(client, headers, "start", text="Add two D1003")
+    before = client.get("/api/cart").json()
+    _, unavailable = turn(client, headers, "compare-price", text="Swap the paneer for something cheaper")
+    assert "No cheaper replacement" in payloads(unavailable, "text_delta")[-1]["text"]
+    _, events = turn(client, headers, "compare-heat", text="Swap the paneer for something less spicy")
+    assert "swap option 1" in payloads(events, "text_delta")[-1]["text"]
+    assert client.get("/api/cart").json() == before
+    turn(client, headers, "select", text="swap option 1")
+    after = client.get("/api/cart").json()
+    assert len(after["items"]) == 1 and after["items"][0]["quantity"] == 2
+    from backend.app.db import dishes
+    levels = {r["id"]: r["spice_level"] for r in rows(engine, dishes)}
+    assert levels[after["items"][0]["dish_id"]] < levels[before["items"][0]["dish_id"]]
+    assert after["items"][0]["name"] in payloads(events, "text_delta")[-1]["text"]
+    assert after["version"] > before["version"]
+    assert not client.get("/api/orders").json()

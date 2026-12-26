@@ -357,15 +357,21 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", choices=["journeys", "journey_holdout", "screen", "official", "blind", "comparison", "holdout", "transfer", "validation"])
     parser.add_argument("--live-report", type=Path)
+    parser.add_argument("--extended", action="store_true", help="Use the 30-case comparison set")
     parser.add_argument("--official-lock", help="Reviewed model, cases and source digest")
     args = parser.parse_args()
+    if args.extended and args.suite != "comparison":
+        parser.error("--extended requires comparison")
     venues, menu, official = load_dataset(Path(os.environ["TWIGGY_DATASET"]))
     cases = screening() if args.suite == "screen" else official
     if args.suite in {"journeys", "journey_holdout"}:
         from scripts.journeys import cases as journeys, holdout
         cases = (journeys if args.suite == "journeys" else holdout)(venues, menu)
     if args.suite == "comparison":
-        from scripts.comparison import cases as comparison
+        if args.extended:
+            from scripts.final_cases import cases as comparison
+        else:
+            from scripts.comparison import cases as comparison
         cases = comparison()
     if args.suite == "validation":
         from scripts.transfer import validation

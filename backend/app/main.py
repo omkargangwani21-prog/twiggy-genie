@@ -89,7 +89,13 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     @app.exception_handler(RequestValidationError)
     async def redact_invalid_request(_request, error):
         fields = [{"loc": item["loc"][:1], "type": item["type"]} for item in error.errors()]
-        return JSONResponse({"detail": "Request did not match the schema.", "errors": fields}, status_code=422)
+        detail = "Request did not match the schema."
+        if _request.url.path == "/api/auth/signup":
+            messages = {"email": "Enter a valid email address.",
+                        "password": "Use 8–128 characters. Remove spaces from both ends.",
+                        "profile": "Check your city, diet, allergens and order limit."}
+            detail = next((messages[k] for e in error.errors() for k in e["loc"][1:2] if k in messages), detail)
+        return JSONResponse({"detail": detail, "errors": fields}, status_code=422)
 
     @app.exception_handler(CommerceError)
     async def commerce_failure(_request, error):

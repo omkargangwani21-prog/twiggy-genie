@@ -10,7 +10,8 @@ async function signup(p: Page, id: string, manual = false) {
   await p.goto(manual ? "http://127.0.0.1:8732/" : "/");
   await click(p, "Create an account");
   await p.getByLabel("Email").fill(id + "@example.test");
-  await p.getByLabel("Password").fill("only for local testing");
+  await p.getByLabel("Password", {exact:true}).fill("only for local testing");
+  await p.getByLabel("Confirm password").fill("only for local testing");
   await click(p, "Create account");
   await expect(
     p.getByText(manual ? /Manual search/ : /Test adapter/),
@@ -32,6 +33,7 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   for (const [width, height] of [
     [1440, 900],
     [1366, 768],
+    [1280, 800],
     [1024, 768],
     [920, 700],
     [768, 1024],
@@ -97,6 +99,10 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   await click(p, "Bag · 2");
   await click(p, "Review order");
   await click(p, /Place order · ₹456/);
+  p.once("dialog", d => d.dismiss());
+  await click(p, "Cancel order");
+  await expect(button(p, "Cancel order")).toBeVisible();
+  p.once("dialog", d => d.accept());
   await click(p, "Cancel order");
   await expect(p.getByText(/CANCELLED/)).toBeVisible();
   await click(p, "All orders");
@@ -114,7 +120,7 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   await click(p, "Preferences");
   await click(p, "Sign out");
   await p.getByLabel("Email").fill("manual@example.test");
-  await p.getByLabel("Password").fill("only for local testing");
+  await p.getByLabel("Password", {exact:true}).fill("only for local testing");
   await click(p, "Sign in");
   await expect(button(p, "Bag · 0")).toBeVisible();
 });
@@ -389,4 +395,18 @@ test("friends suggest and only the host adds to the bag", async ({page: host, br
   } finally {
     await guest.close();
   }
+});
+
+test("new password confirmation and visibility", async ({ page: p }) => {
+  await p.goto("/");
+  await click(p, "Create an account");
+  const password = p.getByLabel("Password", { exact: true });
+  await password.fill(" Trial88!");
+  await expect(p.getByText("Remove spaces at the start or end.")).toBeVisible();
+  await password.fill("Trial88!");
+  await click(p, "Show password");
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(p.getByText("Passwords must match.")).toBeVisible();
+  await p.getByLabel("Confirm password").fill("Trial88!");
+  await expect(p.getByText("Passwords match")).toBeVisible();
 });

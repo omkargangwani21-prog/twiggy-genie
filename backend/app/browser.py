@@ -8,7 +8,7 @@ from uuid import uuid4
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import HTTPException, Request, Response
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -33,8 +33,16 @@ class Login(StrictModel):
 
 
 class Signup(Login):
-    password: Annotated[SecretStr, Field(min_length=12, max_length=128)]
+    password: Annotated[SecretStr, Field(min_length=8, max_length=128)]
     profile: EvalProfile
+
+    @field_validator("password")
+    @classmethod
+    def no_outer_spaces(cls, value):
+        raw = value.get_secret_value()
+        if raw != raw.strip():
+            raise ValueError("Remove leading or trailing whitespace.")
+        return value
 
 
 @dataclass(frozen=True)

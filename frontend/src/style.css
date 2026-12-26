@@ -681,3 +681,12 @@ summary {
     transition: none !important;
   }
 }
+
+@media (max-width: 700px) {
+  .room .grid { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .room article { display: grid; grid-template-columns: 80px minmax(0,1fr); column-gap: 12px; }
+  .room article .food { grid-row: 1 / span 4; width: 80px; height: 90px; }
+  .room article .row, .room article p { grid-column: 2; margin: 2px 0; }
+  .room article h3 { overflow-wrap: anywhere; }
+  .auth form { gap: 10px; }
+}

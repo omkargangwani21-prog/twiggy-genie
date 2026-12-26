@@ -88,7 +88,13 @@ class Menu(StrictModel):
         return self
 
 
+class SwapSearch(StrictModel):
+    line_id: OpaqueId
+    prefer: Literal["milder", "spicier", "cheaper", "faster"]
+
+
 class FindDishes(StrictModel):
+    swap: SwapSearch | None = None
     exclude_restaurant_id: RestaurantId | None = None
     meal: Literal["breakfast", "lunch", "snack", "dinner", "late"] | None = None
     exclude_name: SearchText | None = None

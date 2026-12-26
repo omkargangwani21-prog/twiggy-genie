@@ -79,11 +79,23 @@ SUFFIX_LIMIT = re.compile(
 )
 
 
+HINDI_LIMIT = re.compile(
+    r"(?<![\w.,])((?:₹|rs\.?)?\s*)(\d{1,6}(?:\.\d{1,2})?)\s*(?:rupees?\s+)?"
+    r"(ke andar|se kam|se (?:zyada|jyada) nahi|tak)\b"
+)
+
+
+def exclusive_limit(match):
+    return match[1] in {"under", "below", "less than"} or (
+        match.re is HINDI_LIMIT and match[3] == "se kam"
+    )
+
+
 def monetary_limit(text):
     for match in LIMIT.finditer(text):
         if not re.match(r"\s*(?:min(?:ute)?s?|hours?)\b", text[match.end():]):
             return match
-    return SUFFIX_LIMIT.search(text)
+    return SUFFIX_LIMIT.search(text) or HINDI_LIMIT.search(text)
 
 
 def safety_rules(text):
@@ -127,7 +139,7 @@ def safety_rules(text):
     if cap:
         value = Decimal(cap.group(2))
         if value <= 999_999:
-            budget = to_paise(value) - (cap.group(1) in {"under", "below", "less than"})
+            budget = to_paise(value) - exclusive_limit(cap)
     diet = None
     if contains_phrase(clean, "jain"):
         diet = "jain"
@@ -139,8 +151,8 @@ def safety_rules(text):
         diet = "eggetarian"
     no_heat = bool(re.search(r"\b(?:no spice|no heat|not spicy|zero spice|non[ -]?spicy|no spicy|avoid spicy)\b", clean))
     # Keep explicit heat preferences even when the extractor treats them as a dish name.
-    mild = bool(re.search(r"\b(?:mildly|less|lightly|not too|not very|slightly) spicy\b", clean))
-    spicy = not (mild or no_heat) and bool(re.search(r"\bspicy\b", clean))
+    mild = bool(re.search(r"\b(?:mildly|less|lightly|not too|not very|slightly|kam) (?:spicy|teekha|tikha)\b", clean))
+    spicy = not (mild or no_heat) and bool(re.search(r"\b(?:spicy|teekha|tikha)\b", clean))
     per_item = bool(re.search(r"\b(?:each|per dish|per item|per person)\b", clean))
     return Rules(allergens=sorted(tags), excluded_dishes=sorted(excluded)[:20], unresolved=unresolved,
                  max_eta_minutes=deadline if deadline and 1 <= deadline <= 300 else None,

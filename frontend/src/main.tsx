@@ -72,8 +72,15 @@ function App() {
   useEffect(() => {
     void load();
   }, []);
+  const [visible, reveal] = useState(false);
+  const [draft, check] = useState("");
+  const [repeat, confirm] = useState("");
+  const issue = draft.trim() !== draft ? "Remove spaces at the start or end." :
+    draft.length < 8 ? "Use at least 8 characters." :
+    draft !== repeat ? "Passwords must match." : "";
   async function auth(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (signup && issue) return report(issue);
     const f = new FormData(e.currentTarget);
     wait(true);
     report("");
@@ -83,6 +90,7 @@ function App() {
         password: f.get("password"),
         profile: signup ? preferences(f) : undefined,
       });
+      check(""); confirm(""); reveal(false);
       await load();
       if (!csrf()) report("Secure cookies required. Open the HTTPS address.");
     } catch (e) {
@@ -126,7 +134,7 @@ function App() {
           <h1>
             Hungry, <em>friend?</em>
           </h1>
-          <p>Find a dish, build your bag and approve every rupee.</p>
+          <p>Tell Genie your cravings and budget. Review the bag before you approve a simulated order.</p>
         </div>
         <section>
           {profile === null ? (
@@ -143,23 +151,37 @@ function App() {
                 />
               </label>
               <label>
-                Password{signup ? " · at least 12 characters" : ""}
+                Password
                 <input
                   required
                   name="password"
-                  type="password"
-                  minLength={signup ? 12 : 1}
+                  type={visible ? "text" : "password"}
+                  value={draft}
+                  onChange={e => check(e.target.value)}
+                  minLength={signup ? 8 : 1}
                   maxLength={128}
                   autoComplete={signup ? "new-password" : "current-password"}
                 />
               </label>
-              {signup && <Fields />}
+              <button className="pill" type="button" aria-pressed={visible} onClick={() => reveal(!visible)}>
+                {visible ? "Hide password" : "Show password"}
+              </button>
+              {signup && <>
+                <small>8–128 characters. Mix uppercase and lowercase letters, numbers and symbols.</small>
+                <label>Confirm password
+                  <input required type={visible ? "text" : "password"} autoComplete="new-password"
+                    maxLength={128} value={repeat} onChange={e => confirm(e.target.value)} />
+                </label>
+                <small aria-live="polite">{draft && (issue || "Passwords match")}</small>
+                <Fields />
+              </>}
               <button className="primary" disabled={busy}>
                 {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  check(""); confirm(""); reveal(false);
                   toggle(!signup);
                   report("");
                 }}
@@ -187,6 +209,17 @@ type Panel =
   | "Orders"
   | "Track order"
   | "";
+function stage(event?: string) {
+  if (!event?.endsWith(" · running")) return "Working on your request…";
+  const actions: Record<string, string> = {
+    find_dishes: "Finding matching dishes…", search_restaurants: "Searching restaurants…",
+    get_menu: "Checking the menu…", view_cart: "Checking your bag…",
+    preview_order: "Preparing your order preview…", place_order: "Placing your approved order…",
+    track_order: "Checking delivery…", cancel_order: "Cancelling your order…",
+  };
+  return actions[event.split(" ")[0]] || "Updating your bag…";
+}
+
 function Kitchen({
   initial,
   inference,
@@ -536,7 +569,7 @@ function Kitchen({
   );
   const receipt = (
     <>
-      <small>Live bag · {cart?.restaurant_id || me.city}</small>
+      <small>Live bag · {places.find(v => v.restaurant_id === cart?.restaurant_id)?.name || me.city}</small>
       {!count && <p>Your bag is empty.</p>}
       {cart?.items.map((l) => (
         <div className="line" key={l.line_id}>
@@ -712,7 +745,7 @@ function Kitchen({
           ))}
         {busy && (
           <div className="progress" role="status">
-            Updating…
+            {stage(trace.at(-1))}
           </div>
         )}
         <div role="status" className="sr">
@@ -750,7 +783,7 @@ function Kitchen({
                 >
                   {places.map((v) => (
                     <option key={v.restaurant_id} value={v.restaurant_id}>
-                      {v.name} · {v.restaurant_id}
+                      {v.name} · {v.cuisine}
                     </option>
                   ))}
                 </select>
@@ -882,7 +915,7 @@ function Kitchen({
               {history.map((o) => (
                 <section className="line" key={o.order_id}>
                   <b>
-                    {money(o.total)} · {new Date(o.placed_at).toLocaleString()}
+                    {money(o.total)} · {new Date(o.placed_at).toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short"})}
                   </b>
                   <button onClick={() => placed(o.order_id)}>
                     Track order

@@ -180,6 +180,46 @@ class AgentWorker:
             failure = {"code": "TURN_UNAVAILABLE", "message": "The turn did not finish. Check the cart or orders before retrying."}
         await run_in_threadpool(end_turn, self.engine, job.turn_id, failure)
 
+    async def compare_swap(self, job, request, choice, offer):
+        if choice:
+            index = int(choice[1]) - 1
+            if not offer or index >= len(offer.get("swaps", [])):
+                await self.say(job, "Ask for fresh replacement options before choosing a swap.")
+                return
+            async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
+                result = await self.tool(job, client, "replace_cart_item", dish_id=offer["swaps"][index],
+                                         line_id=offer["line"], expected_version=offer["version"])
+                if isinstance(result, Failure):
+                    return result.error.model_dump()
+                await self.event(job, "cart_updated", result.model_dump(mode="json"))
+                await self.say(job, f"Replaced the item. Your new total is ₹{result.total:,.2f}. Review before ordering.")
+                return
+        target, prefer = request.groups()
+        prefer = {"less spicy": "milder", "more spicy": "spicier"}.get(prefer, prefer)
+        async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
+            cart = await self.tool(job, client, "view_cart")
+            if isinstance(cart, Failure):
+                return cart.error.model_dump()
+            line = _line(cart, None if target in {"this", "it", "that"} else target, request.string)
+            if not line:
+                await self.say(job, "Which single dish in your bag should I replace?")
+                return
+            result = await self.tool(job, client, "find_dishes", swap={"line_id": line.line_id, "prefer": prefer})
+            if isinstance(result, Failure):
+                return result.error.model_dump()
+            if not result.dishes:
+                await self.say(job, f"No {prefer} replacement fits at this restaurant. Your bag is unchanged.")
+                return
+            options = result.dishes[:3]
+            await run_in_threadpool(save_shown, self.engine, job, {
+                "swaps": [d.dish_id for d in options], "line": line.line_id, "version": cart.version,
+                "session": job.session.key, "expires": self.now() + 180,
+            })
+            labels = [f"{i}. {d.name} (₹{d.price:g} each, spice {d.spice_level}/5, {d.eta_minutes} min)"
+                      for i, d in enumerate(options, 1)]
+            await self.say(job, f"{prefer.title()} options for {line.name}: " + " · ".join(labels)
+                           + '. Your bag is unchanged. Reply "swap option 1" or use another listed number.')
+
     async def interpret(self, job):
         message = job.request.text.strip()
         state = await run_in_threadpool(context_for_turn, self.engine, job.session.owner)
@@ -198,6 +238,15 @@ class AgentWorker:
                     shown_quantity = previous.get("quantity", 1)
                 else:
                     offer = previous
+        phrase = " ".join(message.casefold().split()).rstrip(".!?")
+        comparison = re.fullmatch(
+            r"(?:please )?(?:swap|replace|switch) (?:the |my )?([a-z0-9 -]{1,65}?) "
+            r"(?:with|for|to) (?:something |a )?(less spicy|more spicy|milder|spicier|cheaper|faster)(?: option)?", phrase)
+        choice = re.fullmatch(r"swap option ([1-3])", message.casefold().rstrip(".!"))
+        if comparison or choice:
+            return await self.compare_swap(job, comparison, choice, offer)
+        if offer and "swaps" in offer:
+            offer = None
         recovery = None
         if offer and not job.interrupted_approval:
             recovery = recovery_search(message, offer)

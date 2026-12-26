@@ -92,7 +92,7 @@ export function Fields({ profile }: { profile?: Profile }) {
               "Hyderabad",
               "Mumbai",
             ].map((x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>{x === "nonveg" ? "Non-vegetarian" : x === "veg" ? "Vegetarian" : x}</option>
             ))}
           </select>
         </label>
@@ -220,7 +220,7 @@ export function Cards({
             </div>
             <p>
               {d.restaurant_name && d.restaurant_name + " · "}
-              {d.dish_id} · {d.veg_type} · {d.eta_minutes} min
+              {d.veg_type === "veg" ? "Vegetarian" : d.veg_type === "egg" ? "Egg" : "Non-vegetarian"} · {d.eta_minutes} min
             </p>
             <p>
               Spice {d.spice_level}/5 ·{" "}
@@ -416,6 +416,7 @@ export function Tracker({ id, inline = false }: { id: string; inline?: boolean }
               className="pill"
               disabled={busy}
               onClick={async () => {
+                if (!window.confirm("Cancel this order? This cannot be undone.")) return;
                 wait(true);
                 try {
                   await api("/orders/" + id + "/cancel", {});
@@ -430,7 +431,7 @@ export function Tracker({ id, inline = false }: { id: string; inline?: boolean }
               Cancel order
             </button>
           ) : (
-            <p>Cancellation closed</p>
+            data.status !== "CANCELLED" && <p>Cancellation closed</p>
           )}
         </>
       ) : (

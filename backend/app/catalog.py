@@ -201,7 +201,16 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
     if args.city is not None and args.city != profile["city"]:
         raise CommerceError("WRONG_CITY", "The requested city differs from your delivery city.",
                             "Confirm the new destination in preferences before searching there.")
+    original = None
+    if args.swap:
+        original = next((line for line in cart_lines if line["line_id"] == args.swap.line_id), None)
+        if not original:
+            raise CommerceError("CART_LINE_NOT_FOUND", "Choose an item from your bag.", "Refresh your bag.")
+        cart_lines = [line for line in cart_lines if line != original]
+        args = args.model_copy(update={"quantity": original["quantity"]})
     venues_query = select(restaurants).where(restaurants.c.city == profile["city"], restaurants.c.is_open.is_(True))
+    if original:
+        venues_query = venues_query.where(restaurants.c.id == cart_venue["id"])
     if args.exclude_restaurant_id:
         venues_query = venues_query.where(restaurants.c.id != args.exclude_restaurant_id)
     if args.restaurant_id:
@@ -224,6 +233,16 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
     matches, budget_gaps, eta_gaps = [], [], []
     term = (args.query or "").strip()
     for dish in connection.execute(dish_query).mappings():
+        if original:
+            if dish["id"] == original["id"] or any(dish["id"] == line["id"] for line in cart_lines):
+                continue
+            if not {
+                "cheaper": dish["price_paise"] < original["price_paise"],
+                "milder": dish["spice_level"] < original["spice_level"],
+                "spicier": dish["spice_level"] > original["spice_level"],
+                "faster": max(current_prep, dish["prep_minutes"]) < original["prep_minutes"],
+            }[args.swap.prefer]:
+                continue
         if args.exclude_name and contains_phrase(dish["name"], args.exclude_name):
             continue
         if term and term.casefold() != dish["id"].casefold() and not contains_phrase(dish["name"], term):

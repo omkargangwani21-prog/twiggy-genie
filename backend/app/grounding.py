@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, SUFFIX_LIMIT, contains_phrase, monetary_limit, safety_rules
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, SUFFIX_LIMIT, contains_phrase, exclusive_limit, monetary_limit, safety_rules
 from backend.app.contract import normalize_allergen
 
 ID = r"d[0-9]{4}"
@@ -11,8 +11,8 @@ BAG = r"(?:(?:the|my) )?(?:bag|basket|cart)"
 REFERENCE = r"(?:it|this|that|this one|that one|the (?:one|dish) you (?:just )?(?:showed(?: me)?|recommended))"
 CORRECTION_PREFIX = r"(?:(?:actually|sorry|no),? |(?:haan|yes),? (?:but|lekin) )?"
 CORRECTION = (
-    rf"{CORRECTION_PREFIX}(?:(?:(?:make|set|change) (?:it|this|that|the quantity) (?:to )?|(?:the )?quantity should be )"
-    rf"({COUNT})(?: (?:portions?|servings?|plates?))?|(?:quantity )?({COUNT}) kar (?:do|dena))"
+    rf"{CORRECTION_PREFIX}(?:just )?(?:(?:(?:make|set|change) (?:it|this|that|the quantity) (?:to )?|(?:the )?quantity should be )"
+    rf"({COUNT})(?: (?:portions?|servings?|plates?))?|(?:(?:quantity|isko|ise|usko) )?({COUNT}) kar (?:do|dena))"
 )
 
 
@@ -143,7 +143,7 @@ def evidence(message, shown, shown_quantity=1):
         each = rules.unit_max_paise is not None
         multiple = hints.get("quantity", 1) > 1
         scope = "each" if each else "total" if not multiple or re.search(r"\b(total|overall|altogether|entire budget)\b", text) else "unclear"
-        hints.update(price_limit=cap[2], price_exclusive=cap[1] in {"under", "below", "less than"}, price_scope=scope)
+        hints.update(price_limit=cap[2], price_exclusive=exclusive_limit(cap), price_scope=scope)
     return hints
 
 
@@ -197,10 +197,23 @@ def menu_evidence(message, hints, names, cuisines):
         found = {name for name in values if re.search(r"(?<!\w)" + re.escape(name) + r"s?(?!\w)", text)}
         return {name for name in found if not any(name != other and name in other for other in found)}
 
+    if re.search(r"\b(?:bina|nahi chahiye|mat dena)\b", text):
+        return {**hints, "action": "clarify"}
     dishes = matches(names)
     if len(dishes) > 1:
         return {**hints, "action": "clarify"}
     dish = next(iter(dishes), None)
+    if not dish:
+        # A single supported ingredient may constrain discovery even if the model
+        # returns just a price. Never turn this evidence into an implicit add.
+        terms = set(re.findall(r"\b[a-z]+\b", text)) & {
+            "paneer", "chicken", "mutton", "mushroom", "potato", "corn", "tofu",
+            "fish", "prawn", "rice", "dosa", "biryani", "noodles", "paratha",
+        }
+        if len(terms) > 1:
+            return {**hints, "action": "clarify"}
+        if terms:
+            dish = terms.pop()
     # Preserve the canonical cuisine for exact eligibility checks.
     categories = {c for c in cuisines if contains_phrase(text, c) or
                   (c.endswith("s") and contains_phrase(text, c[:-1]))}
@@ -218,7 +231,8 @@ def menu_evidence(message, hints, names, cuisines):
         rf"(?:(?:can|could|would) you )?(?:(?:order|get me|i want|bring me|send me|find|show me) )?({COUNT})\s+",
         text,
     )
-    if leading and leading[1] != "do":
+    cap = monetary_limit(text)
+    if leading and leading[1] != "do" and not (cap and cap.start(2) == leading.start(1)):
         n = count(leading[1])
         if not 1 <= n <= 99 or result.get("quantity", n) != n:
             return {**hints, "action": "clarify"}
