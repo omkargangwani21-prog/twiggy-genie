@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, SUFFIX_LIMIT, contains_phrase, exclusive_limit, monetary_limit, safety_rules
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, SUFFIX_LIMIT, contains_phrase, dish_terms, exclusive_limit, monetary_limit, safety_rules
 from backend.app.contract import normalize_allergen
 
 ID = r"d[0-9]{4}"
@@ -206,10 +206,7 @@ def menu_evidence(message, hints, names, cuisines):
     if not dish:
         # A single supported ingredient may constrain discovery even if the model
         # returns just a price. Never turn this evidence into an implicit add.
-        terms = set(re.findall(r"\b[a-z]+\b", text)) & {
-            "paneer", "chicken", "mutton", "mushroom", "potato", "corn", "tofu",
-            "fish", "prawn", "rice", "dosa", "biryani", "noodles", "paratha",
-        }
+        terms = dish_terms(text)
         if len(terms) > 1:
             return {**hints, "action": "clarify"}
         if terms:
@@ -276,3 +273,19 @@ def resolve(intent, message, hints):
                 or (fields["action"] in {"set_quantity", "remove"} and "target" not in hints and not intent.target)):
             fields["action"] = "clarify"
     return Intent.model_validate(fields)
+
+
+def comparison_request(phrase):
+    """Normalize a comparison to a read-only search, never a replacement."""
+    hindi = re.fullmatch(
+        r"(?:(?P<target>[a-z0-9 -]{1,65}?) (?:ki jagah|ke badle)|(?:iski|uski) jagah|"
+        r"(?:wahi|usi|same) (?:restaurant|jagah|place) se) (?:kuch )?"
+        r"(?P<kind>kam teekha|kam spicy|zyada teekha|sasta|similar|aur|alag)(?: dikhao| batao)?", phrase)
+    if hindi:
+        kinds = {"kam teekha": "milder", "kam spicy": "milder", "zyada teekha": "spicier", "sasta": "cheaper"}
+        phrase = f"swap {hindi['target'] or 'it'} for something {kinds.get(hindi['kind'], 'similar')}"
+    return re.fullmatch(
+        r"(?:(?:can|could) you )?(?:please )?(?:swap|replace|switch) (?:the |my )?([a-z0-9 -]{1,65}?) "
+        r"(?:with|for|to) (?:something |a )?(less spicy|more spicy|milder|spicier|cheaper|faster|similar|healthier)(?: option)?",
+        phrase,
+    )

@@ -90,7 +90,7 @@ class Menu(StrictModel):
 
 class SwapSearch(StrictModel):
     line_id: OpaqueId
-    prefer: Literal["milder", "spicier", "cheaper", "faster"]
+    prefer: Literal["milder", "spicier", "cheaper", "faster", "similar"]
 
 
 class FindDishes(StrictModel):

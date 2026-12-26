@@ -13,7 +13,7 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import COUNT, count, evidence, menu_evidence, menu_request, resolve, venue_reference, partial_venue
+from backend.app.grounding import COUNT, comparison_request, count, evidence, menu_evidence, menu_request, resolve, venue_reference, partial_venue
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import frequent_dish, usual_line, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
@@ -239,9 +239,27 @@ class AgentWorker:
                 else:
                     offer = previous
         phrase = " ".join(message.casefold().split()).rstrip(".!?")
-        comparison = re.fullmatch(
-            r"(?:please )?(?:swap|replace|switch) (?:the |my )?([a-z0-9 -]{1,65}?) "
-            r"(?:with|for|to) (?:something |a )?(less spicy|more spicy|milder|spicier|cheaper|faster)(?: option)?", phrase)
+        if re.fullmatch(r"(?:haan|yes)[, ]+(?:lekin|but) (?:quantity change karo|change (?:the )?quantity)", phrase):
+            await self.say(job, "Which dish and how many portions? Your bag is unchanged.")
+            return
+        if re.fullmatch(r"(?:nahi[, ]+)?(?:pehle|pehla|original) wala (?:hi )?(?:rakho|rakhna)", phrase):
+            await self.say(job, "I left your bag unchanged. Check your bag to confirm the current items.")
+            return
+        if re.fullmatch(r"(?:pehle|pehla|pehli) (?:wala|wali) (?:hata do|remove karo)", phrase):
+            await self.say(job, "Which dish should I remove? Please give the dish name or ID from your bag.")
+            return
+        if offer and "comparison_target" in offer:
+            if phrase in {"similar", "similar please", "milder", "milder please"}:
+                phrase = f"swap {offer['comparison_target']} for something {phrase.split()[0]}"
+            offer = None
+        comparison = comparison_request(phrase)
+        if comparison and comparison[2] == "healthier":
+            await run_in_threadpool(save_shown, self.engine, job, {
+                "comparison_target": comparison[1], "session": job.session.key, "expires": self.now() + 180,
+            })
+            await self.say(job, "The menu has no nutrition data to compare healthiness. "
+                                "Would you like a similar dish or a milder one? Your bag is unchanged.")
+            return
         choice = re.fullmatch(r"swap option ([1-3])", message.casefold().rstrip(".!"))
         if comparison or choice:
             return await self.compare_swap(job, comparison, choice, offer)

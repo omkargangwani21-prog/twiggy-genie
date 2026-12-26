@@ -60,6 +60,14 @@ def strongest_diet(*values):
     return max((value for value in values if value is not None), key=DIETS.index, default=None)
 
 
+def dish_terms(text):
+    """Catalogue words that indicate a dish family or named ingredient."""
+    return set(re.findall(r"\b[a-z]+\b", text.casefold())) & {
+        "paneer", "chicken", "mutton", "mushroom", "potato", "corn", "tofu",
+        "fish", "prawn", "rice", "dosa", "biryani", "noodles", "paratha",
+    }
+
+
 def contains_phrase(value, phrase):
     return bool(re.search(r"(?<!\w)" + re.escape(phrase.casefold()) + r"(?!\w)", value.casefold()))
 
@@ -100,6 +108,9 @@ def monetary_limit(text):
 
 def safety_rules(text):
     clean = text.casefold()
+    # Names and Jain tags cannot certify individual ingredient exclusions.
+    clean = re.sub(r"\bbina\b", "without", clean)
+    clean = re.sub(r"\baur\b", "and", clean)
     known_tags = set(get_args(Allergen))
     tags, excluded, unresolved = set(), set(), False
     for match in re.finditer(r"\b(tree[ -]nuts?|[a-z]+)[ -]free\b", clean):
@@ -112,6 +123,9 @@ def safety_rules(text):
         for part in re.split(r"\b(?:and|or)\b", match.group(1)):
             term = re.split(r"\b(?:please|under|for|in|from|today|thanks|but)\b", part, maxsplit=1)[0].strip()
             if not term or term in {"thanks", "spice", "spicy", "heat"}:
+                continue
+            if re.search(r"\b(?:onions?|garlic|pya+[zj]|lehsun|lahsun)\b", term):
+                unresolved = True
                 continue
             normalized = normalize_allergen(term)
             if normalized in known_tags:

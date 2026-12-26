@@ -710,3 +710,39 @@ def test_comparison_needs_explicit_choice_and_preserves_quantity(web, engine):
     assert after["items"][0]["name"] in payloads(events, "text_delta")[-1]["text"]
     assert after["version"] > before["version"]
     assert not client.get("/api/orders").json()
+
+
+@pytest.mark.parametrize("followup", [
+    "Similar please", "Can you swap my paneer for something similar?", "Paneer ki jagah kuch similar dikhao",
+])
+def test_similar_swap_and_unsupported_nutrition(web, followup):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures["Add D1003"] = {"action": "add", "dish": "D1003"}
+    turn(client, headers, "add", text="Add D1003")
+    before = client.get("/api/cart").json()
+    _, nutrition = turn(client, headers, "nutrition", text="Replace it with something healthier")
+    assert "nutrition" in payloads(nutrition, "text_delta")[-1]["text"]
+    assert not payloads(nutrition, "tool_started")
+    _, options = turn(client, headers, "related", text=followup)
+    assert "swap option 1" in payloads(options, "text_delta")[-1]["text"]
+    assert client.get("/api/cart").json() == before
+    turn(client, headers, "choice", text="Swap option 1")
+    item = client.get("/api/cart").json()["items"][0]
+    assert "Paneer" in item["name"] and item["name"] != before["items"][0]["name"]
+    assert not client.get("/api/orders").json()
+
+
+@pytest.mark.parametrize("request_text", ["Dal bina pyaaz aur lehsun", "Rice without garlic", "Avoid onions"])
+def test_unverifiable_ingredient_exclusions_block_recommendations(request_text):
+    assert safety_rules(request_text).unresolved
+
+
+def test_hinglish_unclear_corrections_never_commit(web):
+    client, _ = web
+    headers = signup(client)
+    for index, text in enumerate(("Haan but quantity change karo", "Pehli wali hata do", "Pehla wala rakho")):
+        _, events = turn(client, headers, f"unclear-{index}", text=text)
+        assert payloads(events, "text_delta")
+        assert not payloads(events, "tool_started")
+    assert not client.get("/api/orders").json()

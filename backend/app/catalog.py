@@ -3,7 +3,7 @@ from math import asin, ceil, cos, radians, sin, sqrt
 
 from sqlalchemy import or_, select
 
-from backend.app.constraints import Rules, contains_phrase, minimum, strongest_diet
+from backend.app.constraints import Rules, contains_phrase, dish_terms, minimum, strongest_diet
 from backend.app.contract import (
     CommerceError, FindDishes, Menu, MenuDish, MenuPage, Recommendation, Recommendations, Restaurant,
     RestaurantPage, Search, from_paise, to_paise,
@@ -236,7 +236,11 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
         if original:
             if dish["id"] == original["id"] or any(dish["id"] == line["id"] for line in cart_lines):
                 continue
-            if not {
+            if args.swap.prefer == "similar":
+                if (dish["veg_type"] != original["veg_type"] or dish["name"] == original["name"]
+                        or not dish_terms(dish["name"]).intersection(dish_terms(original["name"]))):
+                    continue
+            elif not {
                 "cheaper": dish["price_paise"] < original["price_paise"],
                 "milder": dish["spice_level"] < original["spice_level"],
                 "spicier": dish["spice_level"] > original["spice_level"],
