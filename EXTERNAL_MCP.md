@@ -76,3 +76,31 @@ The milestone run passed 20/20 scenarios with MCP revision 2025-11-25 and zero o
 5. Track externally observed reachability, quota, and cold-start latency through 31 January. Review provider logs and quota dashboards without scheduled wake-ups. Record a manual recovery owner, pause/suspension response and migration/restore steps. Prune expired evaluator identities periodically using the management command from an authorized operator environment. Preserve the stable public URL across redeploys. Free plans offer no uptime guarantee. Avoid describing a tunnel or a successful warm test as permanent availability.
 
 Supabase Free is a possible database fallback with a separate account connection. Low activity can pause it, and restoration needs an operator. It does not remove Render's cold startup. [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing)
+
+## Reproduce the expanded local matrix
+
+Use a fresh development shell with the repository dependencies installed. Reserve port 8734 and set `TWIGGY_DATASET` to the official ZIP outside Git. Use a new temporary directory for each run. This fixture is local only. The following example uses PowerShell.
+
+```powershell
+$run = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+$env:TWIGGY_DATABASE_URL = "sqlite:///" + $run.FullName.Replace("\", "/") + "/test.db"
+$env:TWIGGY_TEST_CLOCK = Join-Path $run.FullName "clock"
+[IO.File]::WriteAllText($env:TWIGGY_TEST_CLOCK, [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString())
+$env:TWIGGY_INFERENCE = "off"
+$env:TWIGGY_WEB_ORIGINS = "http://127.0.0.1:8734"
+$env:PORT = "8734"
+python -m backend.app migrate
+python -m backend.app seed --dataset $env:TWIGGY_DATASET
+Write-Output $run.FullName
+python -m uvicorn mcp_http_server:app --app-dir tests --host 127.0.0.1 --port 8734 --no-access-log
+```
+
+In a second development shell set `TWIGGY_DATASET` to the same ZIP and `$runPath` to the printed folder. Stop the fixture with Ctrl+C when finished.
+
+```powershell
+python -m scripts.mcp_evaluator http://127.0.0.1:8734 --dataset $env:TWIGGY_DATASET --clock (Join-Path $runPath "clock") --report (Join-Path $runPath "result.json")
+```
+
+On 26 December the expanded fixture passed 28/28 with 167 calls, 37 expected errors, p95 78.72 ms per call and zero observed policy violations. This includes both time-bound scenarios and eight additional checks covering Jain, peanut and multiple exclusions, quantity budgets, mixed restaurants, pagination, swapped approvals with receipt replay, and a ₹2,001 quote. Prices and eligible venues come from the supplied catalogue.
+
+With real time on local Docker HTTPS and TLS PostgreSQL, the 18 standard cases passed with 119 calls, 23 expected errors, p95 378.57 ms and zero observed violations. Separate probes issued tokens, initialized MCP and read empty carts before and after a database restart. These probes used different identities. Neither result measures public cold starts.

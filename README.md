@@ -2,10 +2,13 @@
 
 ## Release checks · 26 December
 
+- The local release candidate (app `6d3ecf7`, tests `8c5e182`) passed 209/209 on SQLite and 209/209 on isolated TLS PostgreSQL 18. The frontend production build, 11 local Chrome scenarios and four gateway tests passed. Chrome used controlled adapters and manual ordering. Both themes were checked at widths of 320, 390, 768, 1280 and 1536 pixels.
+- [External client checks](EXTERNAL_MCP.md) passed 28/28 on disposable loopback HTTP with a test clock and 18/18 over local HTTPS with PostgreSQL. These developer simulations are separate from the organizer’s private evaluation. The deployed version may differ.
+
 - On the local Qwen controller at `b2d5c44`, the locked public sample produced **34/40** successes across 13 distinct opening messages, zero flagged violations or unauthorized orders, 1.6 tool calls per profile, mean 1.661 s, p95 3.828 s and estimated USD 0.003233 total. Six profiles classified infeasible are still counted as failures. See [method and comparison](EVALUATION.md).
 - Try “Paneer under ₹250” or “250 ke andar paneer dikhao”. After adding one paneer line, ask “Swap the paneer for something less spicy”. Available alternatives can be selected with “swap option 1”. The same-restaurant comparison preserves quantity and checks the cart version. Review the new total before approving.
 - Consolidated regression on `efc63a9` passed 198/198 on SQLite and 198/198 on disposable TLS PostgreSQL 18. After 1,017 seconds without application traffic, the public evaluator gateway returned a valid token in 23.16 s. Authenticated MCP initialization took 785 ms. The organizer timeout remains unknown. Four gateway tests passed separately.
-- The updated frontend passed its production build and nine local Chrome scenarios with controlled adapters. The mascot and illustrative menu tiles were generated for this project with OpenAI image generation. Actual availability, prices and listed allergens come from catalogue data.
+- The earlier `8b4c291` frontend passed its production build and nine local Chrome scenarios with controlled adapters. The mascot and illustrative menu tiles were generated for this project with OpenAI image generation. Actual availability, prices and listed allergens come from catalogue data.
 
 Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
 
