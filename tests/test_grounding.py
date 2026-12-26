@@ -29,6 +29,42 @@ def test_currency_and_entity_roles():
     assert parse("Add four D7568 within 550").price_scope == "unclear"
 
 
+@pytest.mark.parametrize("request_text", [
+    "Could you see whether D0428 is available for me?",
+    "May I have D0428 tonight?", "Is D0428 in stock?", "Tell me if I can eat D0428",
+])
+def test_availability_is_read_only_despite_model_preview(request_text):
+    result = parse(request_text, "preview")
+    assert (result.action, result.dish) == ("search", "D0428")
+    assert evidence(request_text + " or D1122", [])["action"] == "clarify"
+
+
+def test_only_a_positive_whole_menu_name_can_disambiguate_an_ingredient():
+    from backend.app.grounding import menu_request
+    model = Intent(action="search", allergens=["egg", "soy"])
+    hints = {"action": "search", "dish": "egg fried rice"}
+    names = ["Egg Fried Rice (Regular)"]
+    assert menu_request(model, "Find egg fried rice", hints, names).allergens == ["soy"]
+    for query in ("No egg fried rice", "Egg fried rice without egg", "I'm allergic to egg. Find egg fried rice"):
+        assert menu_request(model, query, hints, names) == model
+    assert menu_request(model, "Find egg fried rice", hints, []) == model
+
+
+@pytest.mark.parametrize("source", ["profile", "prior", "none"])
+def test_menu_name_cannot_clear_protected_exclusions(web, source):
+    client, adapter = web
+    headers = signup(client, city="Chennai", diet="eggetarian", allergens=["egg"] if source == "profile" else [])
+    query = "Show me egg biryani"
+    adapter.fixtures[query] = {"action": "search", "dish": "egg biryani", "allergens": ["egg"]}
+    if source == "prior":
+        adapter.fixtures["Avoid egg"] = {"action": "clarify"}
+        turn(client, headers, "exclusion", text="Avoid egg")
+    _, result = turn(client, headers, "positive", text=query)
+    dishes = payloads(result, "recommendations")[0]["dishes"]
+    assert bool(dishes) == (source == "none")
+    assert not client.get("/api/cart").json()["items"]
+
+
 @pytest.mark.parametrize("text", ["swap d4212 for D8421", "substitute D8421 for D4212", "replace D4212 with D8421"])
 def test_direction(text):
     result = parse(text, "replace", target="D8421", dish="D4212")

@@ -3,6 +3,7 @@ import re
 from decimal import Decimal
 
 from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, contains_phrase, monetary_limit, safety_rules
+from backend.app.contract import normalize_allergen
 
 ID = r"d[0-9]{4}"
 COUNT = r"(?:[0-9]+|" + "|".join(NUMBER_WORDS) + ")"
@@ -99,12 +100,18 @@ def evidence(message, shown, shown_quantity=1):
         price_query = (re.match(r"how much (?:is|are|for|would|does|do)\b", text)
                        or (re.match(r"(?:what(?:'s| is| would)|how much)\b", text)
                            and re.search(r"\b(?:cost|price|pay)\b", text)))
+        availability = re.fullmatch(
+            rf"(?:(?:(?:can|could|would) you )?(?:please )?(?:check|see|tell me) (?:if|whether) )?"
+            rf"(?:(?:i (?:can|could)|(?:can|could|may) i) (?:get|have|eat|order) {ID}|"
+            rf"(?:is {ID}|{ID} is) (?:available|eligible|allowed|in stock))"
+            rf"(?: (?:for me|today|tonight|right now|now))?", text,
+        )
         discovery = re.match(
             rf"(?:(?:can|could|may) i (?:see|get|check)|(?:can|could|would) you (?:show|find|check)|"
             rf"show|find|look up|search for|check)(?: me)? (?:{COUNT} (?:plates?|portions?|servings?) of )?{ID}\b",
             text,
         )
-        if (discovery or re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
+        if (availability or discovery or re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
                 or re.match(rf"(?:what|how) about {ID}\b", text)
                 or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query
                 or re.fullmatch(rf"(?:price|cost|rate)(?: check)? (?:of|on|for) {ID}", text)):
@@ -208,6 +215,21 @@ def menu_evidence(message, hints, names, cuisines):
             return {**hints, "action": "clarify"}
         result["quantity"] = n
     return result
+
+
+def menu_request(intent, message, hints, names):
+    """An ingredient in a positive, exact dish lookup is not an exclusion."""
+    dish = hints.get("dish")
+    if (not intent.allergens or intent.unknown_allergy or hints.get("action") != "search"
+            or not dish or hints.get("allergens")):
+        return intent
+    text = " ".join(message.casefold().split()).rstrip(".!?")
+    if not re.fullmatch(rf"(?:(?:show me|find|any|is) )?{re.escape(dish)}(?: available| options)?", text):
+        return intent
+    if not any(name.split(" (")[0].casefold() == dish for name in names):
+        return intent
+    ingredients = {normalize_allergen(word) for word in dish.split()}
+    return intent.model_copy(update={"allergens": [a for a in intent.allergens if a not in ingredients]})
 
 
 def resolve(intent, message, hints):

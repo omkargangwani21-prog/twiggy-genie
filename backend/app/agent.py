@@ -12,7 +12,7 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import COUNT, count, evidence, menu_evidence, resolve, venue_reference, partial_venue
+from backend.app.grounding import COUNT, count, evidence, menu_evidence, menu_request, resolve, venue_reference, partial_venue
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import frequent_dish, usual_line, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
@@ -280,6 +280,7 @@ class AgentWorker:
         state["evidence"] = hints
         if self.inference.enabled and not job.request.quick_command and not history_request and not recovery and not preference and not partial:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
+            intent = menu_request(intent, message, hints, self.menu_terms[3].values())
             if query is None:
                 # Extract constraints from free-form requests before offering other branches.
                 partial = partial_venue(message, venues, include_branch=True)

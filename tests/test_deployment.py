@@ -34,6 +34,28 @@ def test_production_configuration_preserves_local_defaults():
     validate_production(hosted_config())
 
 
+def test_server_bootstrap_is_opt_in_and_fails_closed(monkeypatch, engine):
+    from fastapi.testclient import TestClient
+    from backend.app import main
+
+    calls = []
+
+    def fail(db):
+        calls.append(db)
+        raise ValueError("catalogue incomplete")
+
+    monkeypatch.setattr(main, "make_engine", lambda: engine)
+    monkeypatch.setattr(bootstrap, "bootstrap_catalogue", fail)
+    monkeypatch.delenv("TWIGGY_BOOTSTRAP_CATALOGUE", raising=False)
+    with TestClient(main.create_app()) as client:
+        assert client.get("/readyz").status_code == 200
+    assert not calls
+    monkeypatch.setenv("TWIGGY_BOOTSTRAP_CATALOGUE", "1")
+    with pytest.raises(ValueError, match="catalogue incomplete"), TestClient(main.create_app()):
+        pytest.fail("Failed bootstrap must prevent serving requests")
+    assert calls == [engine]
+
+
 def test_readiness_rejects_old_schema_even_with_seeded_catalogue(client, engine):
     with transaction(engine, write=True) as connection:
         connection.execute(text("UPDATE alembic_version SET version_num = '0001_commerce'"))

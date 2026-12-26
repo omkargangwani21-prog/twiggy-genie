@@ -19,8 +19,4 @@ if [ "${TWIGGY_ENV:-}" = production ] && [ "${RENDER:-}" = true ]; then
     export TWIGGY_WEB_ORIGINS="${TWIGGY_WEB_ORIGINS:-$RENDER_EXTERNAL_URL}"
 fi
 
-if [ "${TWIGGY_BOOTSTRAP_CATALOGUE:-}" = 1 ]; then
-    python -m backend.app bootstrap-catalogue
-fi
-
 exec uvicorn backend.app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --timeout-graceful-shutdown 10

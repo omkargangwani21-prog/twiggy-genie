@@ -1,3 +1,5 @@
+import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -61,6 +63,11 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     @asynccontextmanager
     async def lifespan(current_app):
         try:
+            if owns_engine and os.getenv("TWIGGY_BOOTSTRAP_CATALOGUE") == "1":
+                # Reuse the server's imports and connection pool. Startup must fail
+                # before the ledger or any HTTP route if migration or seeding fails.
+                from backend.app.bootstrap import bootstrap_catalogue
+                print(json.dumps(bootstrap_catalogue(engine)), flush=True)
             if owns_engine and isinstance(intent_adapter, NebiusAdapter):
                 intent_adapter.initialize_production_ledger(engine, commerce.now())
             async with mcp_server.session_manager.run(), anyio.create_task_group() as jobs:
