@@ -692,3 +692,10 @@ summary {
   .room article h3 { overflow-wrap: anywhere; }
   .auth form { gap: 10px; }
 }
+
+.assistant-access {
+  overflow-wrap: anywhere;
+}
+.assistant-access button {
+  margin: 4px;
+}

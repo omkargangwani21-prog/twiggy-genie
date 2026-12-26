@@ -418,3 +418,26 @@ test("new password confirmation and visibility", async ({ page: p }) => {
   await p.getByLabel("Confirm password").fill("Trial88!");
   await expect(p.getByText("Passwords match")).toBeVisible();
 });
+
+test("assistant credential is shown once and revocation persists", async ({page: p}) => {
+  await p.setViewportSize({width:390,height:844});
+  await signup(p, "access");
+  await click(p, "Preferences");
+  const section = p.getByText("Connect an MCP assistant");
+  await section.click();
+  await expect(p.getByText("No active personal tokens.")).toBeVisible();
+  await click(p, "Create personal token");
+  const secret = p.getByLabel("New personal token");
+  await expect(secret).toHaveAttribute("type", "password");
+  expect((await secret.inputValue()).length).toBeGreaterThan(30);
+  await section.click();
+  await expect(secret).toHaveCount(0);
+  await section.click();
+  await expect(button(p, "Revoke access")).toBeEnabled();
+  await expect(secret).toHaveCount(0);
+  p.once("dialog", d => d.accept());
+  await click(p, "Revoke access");
+  await expect(p.getByText("No active personal tokens.")).toBeVisible();
+  await click(p, "Refresh access");
+  await expect(p.getByText("No active personal tokens.")).toBeVisible();
+});

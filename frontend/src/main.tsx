@@ -33,6 +33,7 @@ import {
   chef,
   Modal,
   Fields,
+  AssistantAccess,
   preferences,
   rules,
   priority,
@@ -906,6 +907,7 @@ function Kitchen({
               </button>
             </form>
           )}
+          {panel === "Preferences" && <AssistantAccess />}
           {busy && <p role="status">Updating…</p>}
           {panel === "Group order" && <GroupOrder key={invite || "host"} invite={invite} busy={busy} run={run}
             accept={async (choice) => {

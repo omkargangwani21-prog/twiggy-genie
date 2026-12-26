@@ -470,3 +470,75 @@ export function Tracker({ id, inline = false }: { id: string; inline?: boolean }
     </>
   );
 }
+
+type Access = { token_id: string; expires_at: string };
+const tokenPath = "/auth/mcp-tokens";
+
+export function AssistantAccess() {
+  const [tokens, setTokens] = useState<Access[]>([]);
+  const [secret, setSecret] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const open = useRef(false);
+
+  async function update(action: "list" | "issue" | "revoke", id?: string) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    setSecret("");
+    try {
+      if (action === "issue") {
+        const {token, ...entry} = await api<Access & {token: string}>(tokenPath, {});
+        if (open.current) setSecret(token);
+        setTokens(items => [entry, ...items]);
+      } else if (action === "revoke") {
+        await api(tokenPath + "/" + encodeURIComponent(id!), undefined, "DELETE");
+        setTokens(items => items.filter(item => item.token_id !== id));
+      } else {
+        setTokens(await api<Access[]>(tokenPath));
+      }
+    } catch (e) {
+      setError(problem(e) + " Refresh access before retrying.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <details className="assistant-access" onToggle={event => {
+      open.current = event.currentTarget.open;
+      if (open.current) void update("list");
+      else setSecret("");
+    }}>
+      <summary>Connect an MCP assistant</summary>
+      <p>Choose Streamable HTTP and set the server URL to <code>{location.origin}/mcp</code>.</p>
+      <p>Only trust a client that can manage your bag and place simulated orders. Use its private bearer token field. Never paste tokens into chat.</p>
+      <button type="button" disabled={pending || !!secret || !!error}
+        onClick={() => update("issue")}>Create personal token</button>
+      {secret && <>
+        <p>Copy now. This token disappears when you close this section.</p>
+        <input aria-label="New personal token" type="password" readOnly autoComplete="off"
+          value={secret} onFocus={e => e.currentTarget.select()} />
+        <button type="button" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(secret);
+            setSecret("");
+            setError("");
+          } catch {
+            setError("Clipboard unavailable. Revoke this token and try a secure browser.");
+          }
+        }}>Copy token and hide</button>
+      </>}
+      {pending && <p role="status">Updating access…</p>}
+      {error && <p role="alert">{error}</p>}
+      <button type="button" disabled={pending} onClick={() => update("list")}>Refresh access</button>
+      {!pending && !error && !tokens.length && <p>No active personal tokens.</p>}
+      {tokens.map(t => <p key={t.token_id}>
+        {t.token_id.slice(0,8)} · Expires {new Date(t.expires_at).toLocaleString("en-IN")}
+        <button type="button" disabled={pending} onClick={() => {
+          if (confirm("Revoke this assistant’s access immediately?")) void update("revoke", t.token_id);
+        }}>Revoke access</button>
+      </p>)}
+    </details>
+  );
+}

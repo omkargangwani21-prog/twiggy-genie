@@ -1,5 +1,14 @@
 # External MCP readiness
 
+## Connect a personal assistant
+
+1. Sign in to the kitchen and open **Preferences → Connect an MCP assistant**. Use the Streamable HTTP URL shown there.
+2. Create a personal token only for a trusted client. Use **Copy token and hide**. Paste it into the client’s private bearer credential field. If the client uses a custom request header, use `Authorization` with value `Bearer <token>`. Never send a token in a prompt, URL or screenshot. Clear your clipboard afterwards.
+3. Start with “Show my cart.” This identity shares your web bag and can perform simulated purchases. Review the quote and require your assistant to obtain explicit approval before placement.
+4. Reopen Preferences to inspect expiry and revoke access. Refresh after any interrupted operation. Closing the section hides the secret but does not revoke it. If you lose a token, revoke that entry and create another.
+
+Evaluator clients should use the isolated profile flow below. Personal credentials are never required for evaluation.
+
 The release matrix through Worker `e167ac00` and Render `15afc31` passed 18/18 with the Python SDK and raw JSON-RPC. The 119 calls included 23 expected errors, p95 tool latency of 791 ms and zero observed policy violations. Use the command below with the official ZIP configured and a fresh report path. It creates isolated test accounts and simulated orders.
 
 ```powershell
