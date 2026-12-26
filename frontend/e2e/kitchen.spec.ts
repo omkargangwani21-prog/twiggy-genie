@@ -315,6 +315,22 @@ test("time suggestions and controlled dictation preserve user control", async ({
   await dictate();
   await p.evaluate(() => (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech.onerror());
   await expect(p.getByText("Voice unavailable. Please type.")).toBeVisible();
+  for (const [code, notice] of [
+    ["network", "Can't reach the speech service"],
+    ["not-allowed", "Check site and device microphone permissions"],
+    ["no-speech", "No speech detected"],
+    ["audio-capture", "Check the selected input device"],
+    ["service-not-allowed", "Speech service blocked"],
+  ]) {
+    await dictate();
+    await p.evaluate(error => {
+      const mic = (window as unknown as {activeSpeech: SpeechRecognitionFixture}).activeSpeech;
+      mic.onerror({error});
+      mic.onend();
+    }, code);
+    await expect(p.getByText(notice)).toBeVisible();
+    await expect(input).toHaveValue("Manual edit");
+  }
   await expect(input).toHaveValue("Manual edit");
   await ask(p, "Kadai Paneer please");
   await expect(button(p, "Bag · 0")).toBeVisible();
@@ -322,7 +338,7 @@ test("time suggestions and controlled dictation preserve user control", async ({
 
 type SpeechRecognitionFixture = {
   onresult: (value: {results: {transcript: string}[][]}) => void;
-  onerror: () => void;
+  onerror: (event?: {error: string}) => void;
   onend: () => void;
 };
 

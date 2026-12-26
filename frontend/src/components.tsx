@@ -239,9 +239,21 @@ type Speech = {
   abort(): void;
   lang: string;
   onresult: (event: { results: { transcript: string }[][] }) => void;
-  onerror: () => void;
+  onerror: (event?: { error: string }) => void;
   onend: () => void;
 };
+function dictationError(code?: string) {
+  switch (code) {
+    case "not-allowed": return "Voice input blocked. Check site and device microphone permissions.";
+    case "service-not-allowed": return "Speech service blocked. Try opening this page in Chrome or use keyboard dictation.";
+    case "audio-capture": return "Can't access your microphone. Check the selected input device.";
+    case "network": return "Can't reach the speech service. Try again or use keyboard dictation.";
+    case "language-not-supported": return "English (India) dictation unavailable. Try keyboard dictation.";
+    case "no-speech": return "No speech detected. Please try again.";
+    case "aborted": return "Dictation stopped. Tap the mic to retry.";
+    default: return "Voice unavailable. Please type.";
+  }
+}
 export function Voice({ transcript, disabled, draft }: {
   transcript: (value: string) => void;
   disabled: boolean;
@@ -289,10 +301,10 @@ export function Voice({ transcript, disabled, draft }: {
         set("");
         transcript(draft ? draft.trimEnd() + " " + words : words);
       };
-      mic.onerror = () => {
+      mic.onerror = (event) => {
         if (active.current !== mic) return;
         active.current = null;
-        set("Voice unavailable. Please type.");
+        set(dictationError(event?.error));
       };
       mic.onend = () => {
         if (active.current !== mic) return;
