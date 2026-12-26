@@ -2,7 +2,7 @@
 
 ## Release evidence · 402bf6a
 
-Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. The earlier successful Claude preview is separate from the automated TypeScript checkout.
+Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. In a separate Claude customer conversation, a ₹300 budget blocked a ₹456 change. The customer chose two pav bhaji for ₹228, approved the preview and tracked the order. See [external client evidence](EXTERNAL_MCP.md).
 
 The hosted application runs the code from `402bf6a`. Open the kitchen, set your city and dietary preferences, and try a dish plus a budget. Review the item, quantity and total before approving. Orders are simulated. To use another assistant, open Preferences → Connect an MCP assistant and follow [the connection guide](EXTERNAL_MCP.md).
 

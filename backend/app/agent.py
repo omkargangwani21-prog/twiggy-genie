@@ -431,6 +431,10 @@ class AgentWorker:
             names = [f"{v.name} ({v.restaurant_id})" for v in choices.restaurants if contains_phrase(v.name, partial)]
             detail = ("Available local matches: " + ", ".join(names[:5]) if names
                       else "I couldn't find an open matching restaurant in your city.")
+            if not names and (qty := _portions(message, "search", intent.quantity)):
+                await self.offer_alternatives(job, qty,
+                                              f"Which restaurant do you mean? {detail} You can give a full name or ID.")
+                return None
             await self.say(job, f"Which restaurant do you mean? {detail} Please give a full name or ID.")
             return None
         if query is None:
@@ -445,6 +449,11 @@ class AgentWorker:
             await self.say(job, "Which dish or cart action do you mean? Please state the cart or checkout action you want explicitly.")
             return None
         if intent.action in {"stop", "clarify"}:
+            if (intent.action == "clarify" and explicit.get("action") == "clarify"
+                    and explicit.get("quantity") and state["shown"] and state["cart"]):
+                await self.say(job, f"Which cart item or menu option did you mean for {explicit['quantity']}? "
+                                    "Please name the dish. Your cart is unchanged.")
+                return None
             # A clarification about these options keeps their original session and expiry.
             if (intent.action == "clarify" and state["shown"] and not job.interrupted_approval
                     and explicit.get("action") == "clarify"
@@ -555,10 +564,17 @@ class AgentWorker:
             elif suggestions.extra_eta_minutes is not None:
                 factor = f" The closest match needs {suggestions.extra_eta_minutes} more estimated minutes."
             reason = "No matching dish fits your current requirements." + factor
+            if suggestions.empty_reason == "no_open_cuisine":
+                await self.say(job, reason + " No open restaurant in this search matches your cuisine filter. "
+                               "Which other cuisine should I check? Your other restrictions still apply.")
+                return None
             if not factor:
                 scope = "at that restaurant" if restaurant_id else "in your city"
-                reason += (f" I checked {quantity} portion{'s' if quantity != 1 else ''} {scope} "
-                           "with your filters. I haven't changed your cart or relaxed a restriction.")
+                if suggestions.empty_reason == "no_listing":
+                    reason += f" I couldn't find that dish on the open menus {scope}."
+                else:
+                    reason += f" I checked the menus {scope}."
+                reason += f" I kept your filters for {quantity} portion{'s' if quantity != 1 else ''}. Your cart is unchanged."
             if preference and "exclude_name" in preference:
                 await self.say(job, "No other dish fits this comparison and your current restrictions. Your cart is unchanged.")
                 return None

@@ -124,6 +124,17 @@ def safety_rules(text):
             tags.add(tag)
         elif match[1] not in {"delivery", "get", "for", "is", "a"}:
             unresolved = True
+    # Handle noun-first allergy declarations too. A second, unknown allergen
+    # must remain unresolved even when another recognized tag was supplied.
+    noun = r"(?:tree[ -]nuts?|[a-z]+)"
+    joiner = r"(?:,\s*(?:and )?| (?:and|or) |/)"
+    for declaration in re.finditer(rf"\b({noun}(?:{joiner}{noun})*) allerg(?:y|ies)\b", clean):
+        for part in re.split(joiner, declaration[1]):
+            tag = normalize_allergen(part)
+            if tag in known_tags:
+                tags.add(tag)
+            else:
+                unresolved = True
     for match in EXCLUSION.finditer(clean):
         for part in re.split(r"\b(?:and|or)\b", match.group(1)):
             term = re.split(r"\b(?:please|under|for|in|from|today|thanks|but)\b", part, maxsplit=1)[0].strip()

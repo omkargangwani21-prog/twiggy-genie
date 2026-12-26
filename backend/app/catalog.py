@@ -237,6 +237,7 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
     current_prep = max((line["prep_minutes"] for line in cart_lines), default=0)
     matches, budget_gaps, eta_gaps = [], [], []
     term = (args.query or "").strip()
+    listing_found = False
     for dish in connection.execute(dish_query).mappings():
         if original:
             if dish["id"] == original["id"] or any(dish["id"] == line["id"] for line in cart_lines):
@@ -256,6 +257,7 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
             continue
         if term and term.casefold() != dish["id"].casefold() and not contains_phrase(dish["name"], term):
             continue
+        listing_found = True
         venue = venues[dish["restaurant_id"]]
         if eligibility(dish, venue, profile) or not within_budget(dish["price_paise"], unit_cap):
             continue
@@ -275,7 +277,17 @@ def find_dishes(connection, profile, address, args: FindDishes, *, cart_venue, c
             matches.append((((exact, fallback), eta, total, -dish["rating"], dish["id"]), dish, venue, line_total))
     matches.sort(key=lambda match: match[0])
     gap, closest_total = min(budget_gaps, default=(None, None)) if not matches else (None, None)
+    empty_reason = None
+    if not matches and not budget_gaps and not eta_gaps and not original:
+        # Report only the scope searched. Do not imply that an ingredient is safe
+        # or disclose which unreturned listings conflict with a user's profile.
+        if rules_cuisine := profile["rules"].cuisine:
+            if not any(contains_phrase(v["cuisine"], rules_cuisine) for v in venues.values()):
+                empty_reason = "no_open_cuisine"
+        if not empty_reason:
+            empty_reason = "no_listing" if term and not listing_found else "filters"
     return Recommendations(
+        empty_reason=empty_reason,
         dishes=[Recommendation(
             dish_id=dish["id"], name=dish["name"], price=from_paise(dish["price_paise"]), veg_type=dish["veg_type"],
             jain_friendly=dish["jain_friendly"], allergens=dish["allergens"], spice_level=dish["spice_level"],

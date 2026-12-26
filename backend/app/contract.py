@@ -192,6 +192,7 @@ class Recommendation(MenuDish):
 class Recommendations(StrictModel):
     dishes: list[Recommendation]
     match_count: int
+    empty_reason: Literal["no_open_cuisine", "no_listing", "filters"] | None = None
     closest_total: Amount | None
     budget_increase: Amount | None
     extra_eta_minutes: int | None

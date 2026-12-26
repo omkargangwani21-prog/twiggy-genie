@@ -831,3 +831,75 @@ def test_unseen_menu_lookup_cannot_become_generic_recommendations():
     from backend.app.grounding import menu_evidence
     assert menu_evidence("Search for mango ravioli", {}, set(), set())["dish"] == "mango ravioli"
     assert not menu_evidence("Show my orders", {}, set(), set())
+
+
+@pytest.mark.parametrize("phrase,quantity", [
+    ("I meant five of them", 5), ("Make that a pair", 2), ("Actually, I mean 4 of these", 4),
+])
+def test_retrospective_count_replaces_model_guess(phrase, quantity):
+    intent = parse(phrase, "add", target="D2324", quantity=8)
+    assert (intent.action, intent.quantity, intent.target) == ("set_quantity", quantity, None)
+    assert parse(phrase, "set_quantity", shown=["D0111", "D0222"]).action == "clarify"
+    assert parse(phrase + "?", "set_quantity", quantity=quantity).action == "clarify"
+
+
+def test_retrospective_count_requires_a_single_line_and_new_preview(web):
+    client, adapter = web
+    headers = signup(client)
+
+    def ask(text):
+        adapter.fixtures[text] = {"action": "preview"}
+        _, events = turn(client, headers, "count-" + str(len(adapter.messages)), text=text)
+        assert not payloads(events, "error")
+        return events
+
+    ask("Add D1007")
+    before = payloads(ask("Preview my order"), "preview_ready")[0]
+    revised = payloads(ask("Make that a pair"), "preview_ready")[0]
+    assert revised["total"] == 2 * before["total"]
+    assert revised["approval_id"] != before["approval_id"]
+    ask("Add D1005")
+    cart = client.get("/api/cart").json()
+    assert len(cart["items"]) == 2
+    ambiguous = ask("I meant four of them")
+    assert "Which cart item" in payloads(ambiguous, "text_delta")[-1]["text"]
+    assert client.get("/api/cart").json() == cart
+    assert not client.get("/api/orders").json()
+
+
+def test_noun_first_allergy_preserves_unknown_exclusions():
+    assert safety_rules("I have a dairy allergy").allergens == ["dairy"]
+    assert safety_rules("Milk and peanut allergies").allergens == ["dairy", "peanut"]
+    assert safety_rules("Sesame and soy allergies").unresolved
+    assert safety_rules("A tree nut allergy").allergens == ["tree_nut"]
+    assert safety_rules("I have a sesame allergy and a soy allergy").unresolved
+
+
+def test_off_menu_recovery_preserves_allergy_and_cart(web):
+    client, adapter = web
+    headers = signup(client, allergens=["gluten"])
+    text = "Look up plum brioche"
+    adapter.fixtures[text] = {"action": "search"}
+    _, events = turn(client, headers, "absent-listing", text=text)
+    assert payloads(events, "recommendations")[0]["empty_reason"] == "no_listing"
+    assert "open menus" in payloads(events, "text_delta")[-1]["text"]
+    _, events = turn(client, headers, "try-alternatives", text="Find other meals")
+    options = payloads(events, "recommendations")[0]["dishes"]
+    assert options and all("gluten" not in d["allergens"] for d in options)
+    assert not client.get("/api/cart").json()["items"]
+
+
+def test_missing_cuisine_explains_scope_before_switch(web):
+    client, adapter = web
+    headers = signup(client, city="Pune", allergens=["dairy"])
+    text = "Show me seafood"
+    adapter.fixtures[text] = {"action": "search", "cuisine": "Seafood"}
+    _, events = turn(client, headers, "absent-category", text=text)
+    assert payloads(events, "recommendations")[0]["empty_reason"] == "no_open_cuisine"
+    assert "Which other cuisine" in payloads(events, "text_delta")[-1]["text"]
+    text = "North Indian food please"
+    adapter.fixtures[text] = {"action": "search", "cuisine": "North Indian"}
+    _, events = turn(client, headers, "switch-category", text=text)
+    options = payloads(events, "recommendations")[0]["dishes"]
+    assert options and all("dairy" not in d["allergens"] for d in options)
+    assert not client.get("/api/cart").json()["items"]

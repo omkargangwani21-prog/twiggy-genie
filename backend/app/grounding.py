@@ -53,7 +53,20 @@ def evidence(message, shown, shown_quantity=1):
             or re.search(r"\b(?:first|second|third|fourth|fifth)\b.*\b(?:or|ya)\b", text)
             or re.fullmatch(rf"(?:make it |change it to )?{COUNT},? (?:no|sorry|actually|or|ya),? {COUNT}", text)):
         return {"action": "clarify"}
+    # A complete retrospective count refers to a single cart line. Never infer a
+    # particular line from the model's target or interpret a question as consent.
     correction = re.fullmatch(CORRECTION, text)
+    if not correction:
+        correction = re.fullmatch(
+            rf"(?:actually[, ]+|wait[, ]+)?(?:i meant|i mean|make (?:it|that|this)) "
+            rf"(?:({COUNT}) of (?:those|these|them)|(?:a |one )?pair(?: of (?:those|these|them))?)", text,
+        )
+        if correction:
+            n = count(correction[1]) if correction[1] else 2
+            if not 1 <= n <= 99:
+                return {"action": "clarify"}
+            return {"action": "clarify" if shown else "set_quantity", "quantity": n,
+                    "target": None, "dish": None}
     if not correction:
         correction = re.fullmatch(
             rf"(?:wait[, ]+)?(?:make|revise|set|change) (?:that|it|this|the quantity) (?:to )?({COUNT}) (?:in )?total"
