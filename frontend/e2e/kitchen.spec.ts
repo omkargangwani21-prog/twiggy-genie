@@ -109,6 +109,9 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   await expect(button(p, /Add again/)).toBeVisible();
   await p.keyboard.press("Escape");
   await click(p, "Preferences");
+  await p.getByLabel("Edit simulated delivery point").check();
+  await p.getByLabel("Latitude").fill("18.51");
+  await p.getByLabel("Longitude").fill("73.85");
   await p.getByLabel("dairy").check();
   await click(p, "Save preferences");
   await ready(p);
@@ -118,6 +121,11 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   await p.keyboard.press("Escape");
   await ready(p);
   await click(p, "Preferences");
+  await p.getByLabel("Edit simulated delivery point").check();
+  await expect(p.getByLabel("Latitude")).toHaveValue("18.51");
+  await expect(p.getByLabel("Longitude")).toHaveValue("73.85");
+  await p.getByRole("combobox", {name:"City", exact:true}).selectOption("Mumbai");
+  await expect(p.getByLabel("Latitude")).toHaveCount(0);
   await click(p, "Sign out");
   await p.getByLabel("Email").fill("manual@example.test");
   await p.getByLabel("Password", {exact:true}).fill("only for local testing");

@@ -1,6 +1,7 @@
 export type Profile = {
   version: number;
   city: string;
+  destination: { label: string; latitude: number; longitude: number };
   diet: string;
   allergens: string[];
   budget: number | null;

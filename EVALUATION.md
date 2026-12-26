@@ -1,5 +1,13 @@
 # Evaluation | 26 December 2026
 
+## Controller revision b2d5c44
+
+Locked Qwen3-30B-A3B-Instruct-2507, food-intent-6, rate q-20261224-v1, digest `339535aa8ba34feec0fd21848b56cd260175e28244ce95939fdf95ee57b06ce5`. Local Nebius inference and in-process MCP with scripted customer follow-ups. The digest includes source bytes, so reproduce with LF line endings.
+
+The public sample rerun passed **34/40** across 13 opening texts. Outcomes were 17 fulfilled, 11 safe refusals, six clarifications and six misses. Five placement calls occurred. All 23 harness-feasible profiles passed. The six misses matched the previous catalogue cross-check. No flagged unsafe or unauthorized outcomes. This was a regression run on known profiles, with no hidden evaluator or fresh holdout claim.
+
+50 provider requests, 26,103 input and 1,999 output tokens, USD 0.003233 estimated. Mean 1.661 s and p95 3.828 s per profile. 64 tool calls, averaging 1.6 per profile. Latency includes application orchestration. First useful output and separate reasoning tokens were not measured.
+
 ## Evening release · Qwen vs GPT-OSS
 
 Run `python -m scripts.evaluate comparison --extended` to inspect the 30 nonofficial cases. Configure the isolated development account as described in INFERENCE.md and add a new private `--live-report` path to execute. The six families cover discovery, Hinglish, corrections, explicit substitutions, ambiguous choices and allergy plus budget checks. Five openings repeat for different follow-ups. This comparison exercises 40 turns with real local Nebius inference and in-process MCP, without placement. Comparative spice swaps have separate deterministic tests.

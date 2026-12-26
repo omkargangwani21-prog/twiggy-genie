@@ -863,6 +863,10 @@ function Kitchen({
                     "/me",
                     {
                       ...preferences(f),
+                      ...(f.has("latitude") ? {
+                        latitude: Number(f.get("latitude")),
+                        longitude: Number(f.get("longitude")),
+                      } : {}),
                       expected_version: me.version,
                       reset_chat_constraints: f.has("reset"),
                     },

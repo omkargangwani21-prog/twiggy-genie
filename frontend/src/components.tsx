@@ -78,12 +78,17 @@ export function Modal({
   );
 }
 export function Fields({ profile }: { profile?: Profile }) {
+  const [city, setCity] = useState(profile?.city || "Pune");
+  const [custom, setCustom] = useState(false);
   return (
     <>
       <div className="row">
         <label>
           City
-          <select name="city" defaultValue={profile?.city || "Pune"}>
+          <select name="city" value={city} onChange={(event) => {
+            setCity(event.target.value);
+            setCustom(false);
+          }}>
             {[
               "Pune",
               "Bengaluru",
@@ -105,6 +110,31 @@ export function Fields({ profile }: { profile?: Profile }) {
           </select>
         </label>
       </div>
+      {profile && (
+        <fieldset>
+          <legend>Delivery estimate</legend>
+          <p>{city === profile.city ? profile.destination.label : city + " default destination"}</p>
+          <label>
+            <input type="checkbox" checked={custom} onChange={(event) => setCustom(event.target.checked)} />
+            Edit simulated delivery point
+          </label>
+          {custom && (
+            <>
+              <p>Use a public landmark in {city} to estimate travel time. No home address needed.</p>
+              <div className="row">
+                <label>Latitude
+                  <input name="latitude" type="number" min="-90" max="90" step="any" required
+                    defaultValue={city === profile.city ? profile.destination.latitude : undefined} />
+                </label>
+                <label>Longitude
+                  <input name="longitude" type="number" min="-180" max="180" step="any" required
+                    defaultValue={city === profile.city ? profile.destination.longitude : undefined} />
+                </label>
+              </div>
+            </>
+          )}
+        </fieldset>
+      )}
       <label>
         Order limit in ₹ (optional)
         <input
