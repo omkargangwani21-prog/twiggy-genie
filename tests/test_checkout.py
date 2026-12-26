@@ -98,7 +98,7 @@ def test_address_and_profile_changes_invalidate_previews(client, engine):
     assert rows(engine, orders) == []
 
 
-@pytest.mark.parametrize("price_paise,extra", [(199_999, False), (200_000, False), (200_001, True)])
+@pytest.mark.parametrize("price_paise,extra", [(199_999, False), (200_000, False), (200_001, True), (200_100, True)])
 def test_high_value_threshold_synthetic_prices(client, engine, price_paise, extra):
     with transaction(engine, write=True) as connection:
         connection.execute(dishes.update().where(dishes.c.id == "D1003").values(price_paise=price_paise))
@@ -206,3 +206,26 @@ def test_failed_cart_edits_roll_back(client):
     assert tool(client, actor, "view_cart") == cart
     empty = tool(client, actor, "remove_from_cart", **args)
     assert empty["total"] == 0 and empty["items"] == [] and empty["restaurant_id"] is None
+
+
+def test_two_customers_cannot_swap_approvals_and_retry_preserves_new_bag(client, engine):
+    first, second = issue(client), issue(client)
+
+    def challenge(actor):
+        tool(client, actor, "add_to_cart", dish_id="D1003", quantity=9)
+        quote = tool(client, actor, "preview_order")["confirmation_id"]
+        result = tool(client, actor, "place_order", "EXTRA_CONFIRMATION_REQUIRED", confirmation_id=quote)
+        return quote, result["high_value_confirmation_id"]
+
+    q1, approval1 = challenge(first)
+    q2, approval2 = challenge(second)
+    for actor, quote, other in ((first, q1, approval2), (second, q2, approval1)):
+        tool(client, actor, "place_order", "INVALID_EXTRA_CONFIRMATION",
+             confirmation_id=quote, high_value_confirmation_id=other)
+    assert rows(engine, orders) == []
+    args = dict(confirmation_id=q1, high_value_confirmation_id=approval1)
+    receipt = tool(client, first, "place_order", **args)
+    fresh = tool(client, first, "add_to_cart", dish_id="D1003")
+    assert tool(client, first, "place_order", **args) == receipt
+    assert tool(client, first, "view_cart") == fresh
+    assert len(rows(engine, orders)) == 1

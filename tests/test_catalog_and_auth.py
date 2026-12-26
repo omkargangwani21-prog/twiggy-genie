@@ -188,3 +188,19 @@ def test_other_restaurant_filter_precedes_ranking_and_budget_hints(client):
     assert excluded["match_count"] == 0 and not excluded["dishes"]
     assert excluded.get("closest_total") is None and excluded.get("budget_increase") is None
     assert not tool(client, actor, "view_cart")["items"]
+
+
+def test_paged_search_has_no_gaps_or_duplicates(client):
+    actor = issue(client, diet="eggetarian", allergens=["peanut", "dairy"])
+    full = tool(client, actor, "search_restaurants", limit=50)
+    assert full["next_cursor"] is None and len(full["restaurants"]) > 2
+    seen = []
+    cursor = None
+    for _ in range(25):
+        page = tool(client, actor, "search_restaurants", limit=2, cursor=cursor)
+        seen.extend(page["restaurants"])
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert cursor is None and seen == full["restaurants"]
+    assert len({row["restaurant_id"] for row in seen}) == len(seen)

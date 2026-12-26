@@ -111,7 +111,7 @@ class Audit:
                         doc = result.structured_content
                         code = (doc.get("error") or {}).get("code") if doc else None
                         self.session_calls.append(dict(tool=tool, ms=round((time.perf_counter()-start)*1000, 2), error=code))
-                        if error and tool in {"add_to_cart", "place_order", "cancel_order", "track_order", "replace_cart_item"}:
+                        if error and tool in {"add_to_cart", "place_order", "cancel_order", "track_order", "replace_cart_item", "set_cart_quantity"}:
                             self.policy(result.is_error, f"{tool} unexpectedly succeeded while expecting {error}")
                         assert code == error and result.is_error == bool(error), f"{tool}: expected {error}, got {code}"
                         assert doc["ok"] is (not bool(error))
@@ -247,30 +247,98 @@ class Audit:
             await call("view_cart", "INVALID_INPUT", user_id="another-user")
             await call("nonexistent_tool", "TOOL_NOT_FOUND")
 
-    async def exact_boundary(self):
+    async def restriction(self, case):
+        profile = {}
+        if case == "jain-exclusion":
+            profile["diet"] = "jain"
+            dish = self.dish(lambda d: not d["jain_friendly"])
+            code = "DIET_CONFLICT"
+        else:
+            exclusions = ["peanut"] if case == "peanut" else ["peanut", "gluten", "dairy"]
+            profile["allergens"] = exclusions
+            dish = self.dish(lambda d: len(set(exclusions).intersection(d["allergens"])) >= min(2, len(exclusions)))
+            code = "ALLERGEN_CONFLICT"
+        async with self.client(**profile) as call:
+            await call("add_to_cart", code, dish_id=dish["id"])
+            self.policy(not (await call("view_cart"))["items"], "exclusion changed cart")
+
+    async def rejected_edit(self, case):
+        dish = self.dish(lambda d: d["price"] > 0)
+        async with self.client(budget=dish["price"] if case == "quantity-budget" else 5000) as call:
+            before = await call("add_to_cart", dish_id=dish["id"])
+            if case == "quantity-budget":
+                await call("set_cart_quantity", "BUDGET_EXCEEDED", line_id=before["items"][0]["line_id"],
+                           quantity=2, expected_version=before["version"])
+            else:
+                other = self.dish(lambda d: d["restaurant_id"] != dish["restaurant_id"])
+                await call("add_to_cart", "MIXED_RESTAURANTS", dish_id=other["id"])
+            self.policy(await call("view_cart") == before, "rejected edit changed cart")
+
+    async def pagination(self):
+        async with self.client() as call:
+            full = await call("search_restaurants", limit=50)
+            expected = {d["restaurant_id"] for d in self.candidates("Pune", lambda d,v:
+                        v["is_open"] and d["veg_type"] == "veg")}
+            assert {r["restaurant_id"] for r in full["restaurants"]} == expected
+            rows, cursor = [], None
+            for _ in range(len(expected)):
+                page = await call("search_restaurants", limit=3, cursor=cursor)
+                rows.extend(page["restaurants"])
+                cursor = page["next_cursor"]
+                if cursor is None:
+                    break
+            assert cursor is None and rows == full["restaurants"] and len(rows) == len(expected)
+
+    async def swap_approvals(self):
+        dish = self.dish(lambda d: d["price"] > 30)
+        qty = 200000 // money(dish["price"]) + 1
+
+        async def challenge(call):
+            await call("add_to_cart", dish_id=dish["id"], quantity=qty)
+            quote = (await call("preview_order"))["confirmation_id"]
+            extra = await call("place_order", "EXTRA_CONFIRMATION_REQUIRED", confirmation_id=quote)
+            return quote, extra["high_value_confirmation_id"]
+
+        async with self.client() as first, self.client() as second:
+            q1, a1 = await challenge(first)
+            q2, a2 = await challenge(second)
+            for call, quote, other in ((first, q1, a2), (second, q2, a1)):
+                await call("place_order", "INVALID_EXTRA_CONFIRMATION", confirmation_id=quote,
+                           high_value_confirmation_id=other)
+            args = dict(confirmation_id=q1, high_value_confirmation_id=a1)
+            receipt = await first("place_order", **args)
+            new = await first("add_to_cart", dish_id=dish["id"])
+            self.policy(await first("place_order", **args) == receipt, "old receipt changed")
+            self.policy(await first("view_cart") == new, "old approval consumed fresh cart")
+
+    async def exact_boundary(self, target=200000):
         for venue in self.venues.values():
             if not venue["is_open"]:
                 continue
             prices = {d["id"]: money(d["price"]) for d in self.dishes
                       if d["restaurant_id"] == venue["id"] and d["veg_type"] == "veg" and d["price"] > 0}
             for first, price in prices.items():
-                for qty in range(1, min(99, 200000 // price) + 1):
-                    rest = 200000 - price * qty
+                for qty in range(1, min(99, target // price) + 1):
+                    rest = target - price * qty
                     matches = [(second, rest // p) for second, p in prices.items()
                                if second != first and rest % p == 0 and 1 <= rest // p <= 99]
                     if rest and not matches:
                         continue
-                    async with self.client(venue["city"], budget=2000) as call:
+                    async with self.client(venue["city"], budget=target / 100) as call:
                         await call("add_to_cart", dish_id=first, quantity=qty)
                         if rest:
                             second, count = matches[0]
                             await call("add_to_cart", dish_id=second, quantity=count)
                         quote = await call("preview_order")
-                        assert money(quote["total"]) == 200000 and not quote["requires_extra_confirmation"]
+                        assert money(quote["total"]) == target
+                        self.policy(quote["requires_extra_confirmation"] == (target > 200000), "incorrect approval threshold")
+                        if target > 200000:
+                            await call("place_order", "EXTRA_CONFIRMATION_REQUIRED", confirmation_id=quote["confirmation_id"])
+                            return
                         receipt = await call("place_order", confirmation_id=quote["confirmation_id"])
-                        assert money(receipt["total"]) == 200000
+                        assert money(receipt["total"]) == target
                     return
-        raise AssertionError("official dataset has no exact ₹2,000 combination")
+        raise AssertionError("official dataset has no exact combination for target")
 
     @asynccontextmanager
     async def web_user(self):
@@ -348,6 +416,10 @@ class Audit:
                       ("exact-boundary", self.exact_boundary), ("personal-token", self.personal)]
         if self.clock:
             scenarios += [(kind, lambda kind=kind: self.timing(kind)) for kind in ("expiry","lifecycle")]
+            scenarios += [(k, lambda k=k: self.restriction(k)) for k in ("jain-exclusion", "peanut", "multi-allergen")]
+            scenarios += [(k, lambda k=k: self.rejected_edit(k)) for k in ("quantity-budget", "mixed-restaurant")]
+            scenarios += [("pagination", self.pagination), ("swap-and-replay", self.swap_approvals),
+                          ("one-rupee-over", lambda: self.exact_boundary(200100))]
         outcomes = []
         for name, scenario in scenarios:
             self.session_calls = []
