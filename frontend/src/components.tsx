@@ -16,7 +16,7 @@ import {
   type Dish,
   type Tracking,
 } from "./api";
-export const chef = <img className="chef" src="/assets/chef.svg" alt="" />;
+export const chef = <img className="chef" src="/assets/genie.png" alt="" />;
 export const brand = (
   <span className="brand">
     twiggy <em>genie</em>

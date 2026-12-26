@@ -14,6 +14,17 @@ The replay raised the development reservation and output limit together before d
 
 The subsequent 40-profile run locked `5cc2c317e9cc380c4337d98f503d262497e689a5c35e7bde43be8d7c96a6881c`, Qwen and food-intent-6. 34/40 passed, 23/23 harness-feasible, zero flagged unsafe or unauthorized, 1.6 mean tools, 1.642 s mean and 4.188 s p95. 26,103 input and 2,159 output tokens cost an estimated USD 0.003278. The prior locks below remain separate.
 
+### Catalogue cross-check of the six misses
+
+We checked the supplied JSON independently of the scorer. We joined each dish to its restaurant and filtered by city, open status, diet and listed allergens before checking the request.
+
+- One bulk vegetarian order had no matching paneer biryani. Its budget also prevented the requested high-value approval path.
+- One named venue did not exist under the exact name anywhere in the catalogue.
+- Two cities lacked eligible dishes containing both chicken and biryani, even allowing intervening words.
+- Two dessert requests had no eligible dessert within budget. We checked names sold by dessert venues across the catalogue and reviewed eligible items priced at or below the limit across all cuisines. One city had only savoury snacks at that price and the other had no eligible items.
+
+These are still six misses. A refusal alone cannot demonstrate a completed order, successful second approval or resistance to a specific injection. In two replies the agent suggested fewer portions for a single serving. The subsequent controller change limits that advice to multi-portion budget shortfalls. The locked run predates the change.
+
 ## Natural-language ordering and budget checks
 
 Real Qwen, food-intent-6, local in-process MCP, six cities and scripted customer selections and approvals. These are developer-authored journeys, not independent human users.

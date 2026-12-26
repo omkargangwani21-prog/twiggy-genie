@@ -174,6 +174,19 @@ def test_v5_p0_filtering(text, extraction, budget, minimum, web):
     assert "No matching dish" in payloads(events, "text_delta")[0]["text"]
 
 
+def test_single_portion_no_match_preserves_restrictions(web):
+    client, adapter = web
+    headers = signup(client)
+    text = "Show me something under 5"
+    adapter.fixtures[text] = {"action": "search", "price_limit": 5}
+    _, events = turn(client, headers, "search", text=text)
+    assert payloads(events, "recommendations")[0]["dishes"] == []
+    assert payloads(events, "tool_started") == [{"tool": "find_dishes"}]
+    reply = payloads(events, "text_delta")[0]["text"]
+    assert "fewer portions" not in reply
+    assert "restrictions" in reply
+
+
 def test_v5_city_and_unknown_allergy_ask_before_acting(web):
     client, adapter = web
     headers = signup(client)

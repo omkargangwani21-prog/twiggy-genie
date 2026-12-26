@@ -532,7 +532,11 @@ class AgentWorker:
                 await self.offer_alternatives(job, quantity, reason, term if restaurant_id or listing else None,
                                               retry_dish=retry, restaurant_id=restaurant_id)
             else:
-                await self.say(job, reason + " You can review your preferences or try fewer portions.")
+                if quantity > 1 and suggestions.budget_increase is not None:
+                    next_step = "Try requesting fewer portions with the same budget."
+                else:
+                    next_step = "Try another dish or cuisine. I'll keep your current restrictions."
+                await self.say(job, f"{reason} {next_step}")
             return None
         if intent.action == "add":
             if suggestions.match_count != 1:

@@ -765,7 +765,7 @@ function Kitchen({
               {chef}
             </section>
             <div className="menuhead">
-              <h2>On the menu</h2>
+              <div><h2>On the menu</h2><small>Illustrative images</small></div>
               {menu.length > 4 && (
                 <input
                   className="filter"

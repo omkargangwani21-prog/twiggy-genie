@@ -195,6 +195,8 @@ small:before {
   width: 65%;
 }
 .chef {
+  aspect-ratio: 320 / 275;
+  object-fit: contain;
   width: 31%;
   transform: rotate(5deg);
 }
@@ -297,7 +299,7 @@ select {
   position: absolute;
   width: 100%;
   aspect-ratio: 1;
-  background: url("/assets/food.jpg") 0 0/202% 202%;
+  background: url("/assets/meals.jpg") 0 0/202% 202%;
   transition: transform 0.25s;
 }
 .f1:before {
