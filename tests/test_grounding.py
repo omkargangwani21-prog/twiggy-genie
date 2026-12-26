@@ -793,3 +793,17 @@ def test_short_comparison_has_no_edit_authority():
     from backend.app.grounding import comparison_request
     assert comparison_request("any milder options?").groups() == ("it", "milder")
     assert not comparison_request("any cheaper options and add one")
+
+
+def test_polite_listing_requests_require_a_complete_instruction():
+    assert evidence("Could you please put 2 D7732 in my bag", [])["dish"] == "D7732"
+    assert evidence("I would like to add D7732 unless it contains nuts", []).get("action") != "add"
+    assert evidence("Now look up D7732 below 212", [])["action"] == "search"
+
+
+def test_separate_menu_terms_from_supported_exclusions():
+    from backend.app.grounding import menu_evidence
+    text = "Show me mushroom soup and avoid dairy"
+    found = menu_evidence(text, evidence(text, []), {"mushroom soup"}, set())
+    assert found["dish"] == "mushroom soup" and "dairy" in found["allergens"]
+    assert not menu_evidence("avoid mushroom soup", {}, {"mushroom soup"}, set())

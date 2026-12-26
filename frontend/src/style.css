@@ -752,3 +752,8 @@ article b.end { white-space: nowrap; }
   .hero .guide { font-size: .8rem; margin-bottom: 8px; }
   .food .advantage { max-width: calc(100% - 62px); line-height: 1.2; }
 }
+
+@media (max-height: 820px) {
+  .hero .guide { display: none; }
+}
+.room .food .advantage { inset: 2px auto auto 2px; max-width: 76px; padding: 3px; font-size: .61rem; letter-spacing: 0; }

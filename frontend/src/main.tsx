@@ -696,8 +696,8 @@ function Kitchen({
       ))}
     </div>
   );
-  const cardList = (items: Dish[]) => (
-    <Cards dishes={items} busy={busy} add={add} />
+  const cardList = (items: Dish[], compare = false) => (
+    <Cards compare={compare} dishes={items} busy={busy} add={add} />
   );
   return (
     <>
@@ -847,7 +847,7 @@ function Kitchen({
                   No matches. Try a different dish or check your preferences.
                 </p>
               )}
-              {matches && cardList(matches)}
+              {matches && cardList(matches, true)}
               <div className="follow">
                 <div className="chat-tools">
                   <button aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? "Hide" : "Show"} suggestions</button>

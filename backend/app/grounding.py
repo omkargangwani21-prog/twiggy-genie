@@ -89,7 +89,7 @@ def evidence(message, shown, shown_quantity=1):
         return {"action": "add", "dish": shown[index], "quantity": quantity, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
         return {"action": "add", "dish": shown[0], "quantity": shown_quantity} if len(shown) == 1 else {"action": "clarify"}
-    add = re.fullmatch(rf"(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
+    add = re.fullmatch(rf"(?:(?:i would|i['’]d) like to |(?:could|can|would) you (?:please )?)?(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
     hints = {}
     if add:
@@ -127,7 +127,10 @@ def evidence(message, shown, shown_quantity=1):
             rf"show|find|look up|search for|check)(?: me)? (?:{COUNT} (?:plates?|portions?|servings?) of )?{ID}\b",
             text,
         )
-        if (availability or discovery or re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
+        # A constraint attached to a single listing is a lookup, never permission to buy.
+        revised = re.fullmatch(rf"(?:actually|instead|wait|now)[, ]+(?:please )?(?:check|show|find|look up) {ID}\b.*", text)
+        allergy_query = re.match(rf"(?:can|could|may) i (?:have|eat|get) {ID} (?:if|with)\b", text)
+        if (availability or discovery or revised or (allergy_query and safety_rules(text).allergens) or re.search(rf"(?:^|[.!?;] )(?:please )?(?:(?:find|show|search for|look up)(?: me)? )?{ID}\b", text)
                 or re.match(rf"(?:what|how) about {ID}\b", text)
                 or re.match(rf"(?:(?:could|can|would) you )?(?:please )?check {ID}\b", text) or price_query
                 or re.fullmatch(rf"(?:price|cost|rate)(?: check)? (?:of|on|for) {ID}", text)):
@@ -198,6 +201,11 @@ def menu_evidence(message, hints, names, cuisines):
     # "Or less" inside an explicit currency cap is not a choice between dishes.
     # Keep the original text for budget extraction and all write authorization.
     discovery_text = SUFFIX_LIMIT.sub(" ", text)
+    # Split a trailing exclusion only when it is a single recognized allergen.
+    # Keep the original message for safety extraction and price enforcement.
+    exclusion = re.fullmatch(r"(.+?)\s+(?:and )?(?:avoid|exclude) ([a-z]+)[.!?]*", discovery_text)
+    if exclusion and normalize_allergen(exclusion[2]) in hints.get("allergens", []):
+        discovery_text = exclusion[1]
     if hints.get("action") or re.search(
         r"\b(?:add|put|remove|delete|replace|swap|change|set|make|cancel|approve|cart|bag|basket|checkout|review|instead|or|don't|not|never|ignore|avoid|exclude)\b", discovery_text
     ):
@@ -209,6 +217,7 @@ def menu_evidence(message, hints, names, cuisines):
 
     if re.search(r"\b(?:bina|nahi chahiye|mat dena)\b", text):
         return {**hints, "action": "clarify"}
+    text = discovery_text
     dishes = matches(names)
     if len(dishes) > 1:
         return {**hints, "action": "clarify"}

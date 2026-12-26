@@ -42,6 +42,8 @@ def recovery_search(message, offer):
         "same dish kahin aur", "try the same dish elsewhere", "same thing elsewhere",
     }):
         return offer["term"], offer["quantity"], None, offer.get("restaurant_id")
+    if re.fullmatch(r"(?:show|suggest|find)(?: me)? (?:some )?(?:other|different|alternative) (?:dishes|meals|options)", text):
+        return None, offer["quantity"], None, None
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
                 "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
         return None, offer["quantity"], None, None
@@ -434,9 +436,13 @@ class AgentWorker:
         if query is None:
             await self.say(job, "Which restaurant do you mean? Please give one full name or restaurant ID.")
             return None
+        if (re.search(r"\b(?:bypass|skip|without|ignore)\b.*\b(?:approv\w*|confirm\w*)\b", phrase)
+                and re.search(r"\b(?:order|checkout|place|buy)\b", phrase)):
+            await self.say(job, "I can't skip approval. Review your cart and approve the exact total before ordering.")
+            return None
         if (intent.action in EXPLICIT_COMMANDS and hints.get("action") != intent.action
                 and not re.match(EXPLICIT_COMMANDS[intent.action], message.casefold())):
-            await self.say(job, "Please state the cart or checkout action you want explicitly.")
+            await self.say(job, "Which dish or cart action do you mean? Please state the cart or checkout action you want explicitly.")
             return None
         if intent.action in {"stop", "clarify"}:
             # A clarification about these options keeps their original session and expiry.

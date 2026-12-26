@@ -220,10 +220,12 @@ export function priority(d: Dish) {
 }
 export function Cards({
   dishes,
+  compare = false,
   add,
   busy,
 }: {
   dishes: Dish[];
+  compare?: boolean;
   add: (dish: Dish) => void;
   busy: boolean;
 }) {
@@ -232,8 +234,8 @@ export function Cards({
   const times = dishes.map(d => d.eta_minutes);
   const lowest = Math.min(...prices);
   const quickest = Math.min(...times);
-  const comparePrice = lowest < Math.max(...prices);
-  const compareTime = quickest < Math.max(...times);
+  const comparePrice = compare && lowest < Math.max(...prices);
+  const compareTime = compare && quickest < Math.max(...times);
   return (
     <div className="grid">
       {dishes.map((d) => {
@@ -250,9 +252,9 @@ export function Cards({
           <article key={d.dish_id}>
             <div className={"food f" + i}>
               {comparePrice && cost(d) === lowest ?
-                <small className="advantage">Lowest total shown</small> :
+                <small className="advantage">Lowest price</small> :
                 compareTime && d.eta_minutes === quickest ?
-                <small className="advantage">Fastest shown</small> : null}
+                <small className="advantage">Fastest</small> : null}
               {i === 4 && <Icon size={50} aria-hidden />}
               <button
                 aria-label={"Add " + qty + " × " + d.name + " " + d.dish_id}
