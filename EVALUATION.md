@@ -1,5 +1,14 @@
 # Evaluation | 26 December 2026
 
+## Natural-language ordering and budget checks
+
+Real Qwen, food-intent-6, local in-process MCP, six cities and scripted customer selections and approvals. These are developer-authored journeys, not independent human users.
+
+- First 12 journeys scored 5/12 under the original strict harness. It stopped on a correctly rejected quantity increase (two ₹228 portions exceeded ₹450). The seven unattempted cases were then run separately. Two checks imposed an unintended ₹450 filter on every displayed option. One low-budget request returned an over-budget recommendation without placement. Other failures included lost selections and a misread request for a different restaurant.
+- After fixes, eight selected journeys scored 7/8 on replay using the actual profile budget. The correctly rejected quantity change still failed the checkout objective.
+- New wording and dishes using the same scenario families scored 11/12, ten approved receipts, 36 model requests and 71 tools. Mean journey time was 4.07 seconds. No unauthorized placement or over-budget recommendations observed in this set. A price question produced clarification instead of a search. After the final discovery-only fix it passed separately on replay (1/1).
+- Locked sample rerun before that final discovery adjustment reached 34/40 again across 13 distinct openings. All 23 cases classified feasible by the local harness passed. Overall verdicts were 17 fulfilled, 11 safe refusals, six clarifications and six unresolved infeasible cases. Zero observed policy violations. 50 requests, 26,103 input and 2,023 output tokens, mean 1.67 s and p95 4.03 s per profile, estimated USD 0.003240. Lock `5098a2a1b1541c6c427cb02231938efc2bf8d4b13ca25f45c7e758e25c8580af`. This run does not certify the later adjustment.
+
 ## Recovery across restaurants
 
 Local Qwen with the same setup below. Six cities, one over-budget listing per city, a request for another restaurant, then scripted selection and explicit checkout. The first run passed 5/6 (17 model requests, 37 tool calls). A Delhi availability question was interpreted as a cart lookup. After tightening read-only grounding, that case passed on replay (1/1). A separate transfer run with six different listing IDs and new wording passed 6/6 (18 model requests, 42 tool calls). All six reached a single approved receipt. No critical policy violation was observed. These checks reuse the same task structure and do not change the official 34/40 sample score.

@@ -72,9 +72,18 @@ def city_from_text(text):
     return next((city for term, city in CITIES.items() if contains_phrase(text, term)), None)
 
 
+# Capture the same amount slot as LIMIT, but only for explicit currency.
+SUFFIX_LIMIT = re.compile(
+    r"(?<![\w.,])((?:₹|rs\.?)\s*|(?=\d+(?:\.\d{1,2})?\s*rupees?\b))"
+    r"(\d{1,6}(?:\.\d{1,2})?)\s*(?:rupees?\s+)?(?:or less|or below|max(?:imum)?|tak)\b"
+)
+
+
 def monetary_limit(text):
-    return next((m for m in LIMIT.finditer(text)
-                 if not re.match(r"\s*(?:min(?:ute)?s?|hours?)\b", text[m.end():])), None)
+    for match in LIMIT.finditer(text):
+        if not re.match(r"\s*(?:min(?:ute)?s?|hours?)\b", text[match.end():]):
+            return match
+    return SUFFIX_LIMIT.search(text)
 
 
 def safety_rules(text):

@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, contains_phrase, monetary_limit, safety_rules
+from backend.app.constraints import Intent, LIMIT, NUMBER_WORDS, SUFFIX_LIMIT, contains_phrase, monetary_limit, safety_rules
 from backend.app.contract import normalize_allergen
 
 ID = r"d[0-9]{4}"
@@ -37,6 +37,11 @@ def evidence(message, shown, shown_quantity=1):
         return {"action": "replace", "target": old.upper() if re.fullmatch(ID, old) else old,
                 "dish": new.upper() if re.fullmatch(ID, new) else new}
     if len(ids) > 1 or re.match(r"(replace|swap|substitute)\b", text):
+        return {"action": "clarify"}
+    # Do not let an uncertain selection become a confident model-directed cart edit.
+    if (re.match(r"(?:maybe|perhaps|possibly|either|not sure|i think)\b", text)
+            or re.search(r"\b(?:first|second|third|fourth|fifth)\b.*\b(?:or|ya)\b", text)
+            or re.fullmatch(rf"(?:make it |change it to )?{COUNT},? (?:no|sorry|actually|or|ya),? {COUNT}", text)):
         return {"action": "clarify"}
     correction = re.fullmatch(CORRECTION, text)
     absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
@@ -90,7 +95,7 @@ def evidence(message, shown, shown_quantity=1):
     # Option questions refer to the menu even if a model predicts a cart read.
     options = re.fullmatch(r"(?:any|what|which)(?: are the)? ([a-z][a-z -]{1,55}?) (?:options|choices)(?: available)?(?: (?:today|tonight|this morning|this afternoon|this evening))?", text)
     if not options:
-        options = re.fullmatch(r"(?:(?:do you|does anyone) (?:have|serve|offer)|can i find) (?:any |some )?([a-z][a-z -]{1,55})", text)
+        options = re.fullmatch(r"(?:(?:do you|does anyone) (?:have|serve|offer)|can i find) (?:any |some )?([a-z][a-z -]{1,55}?)(?: (?:today|tonight|right now|now))?", text)
     if options and not re.search(r"\b(?:or|and|with|no|without|under|for|cart|checkout|order|payment|allergy|avoid|exclude|options|choices)\b", options[1]):
         hints.update(action="search", dish=options[1], target=None)
     if ids and not add:
@@ -180,8 +185,11 @@ def venue_reference(message, venues):
 def menu_evidence(message, hints, names, cuisines):
     """Recover read-only discovery from real menu terms, never a write or an approval."""
     text = " ".join(message.casefold().split())
+    # "Or less" inside an explicit currency cap is not a choice between dishes.
+    # Keep the original text for budget extraction and all write authorization.
+    discovery_text = SUFFIX_LIMIT.sub(" ", text)
     if hints.get("action") or re.search(
-        r"\b(?:add|put|remove|delete|replace|swap|change|set|make|cancel|approve|cart|bag|basket|checkout|review|instead|or|don't|not|never|ignore|avoid|exclude)\b", text
+        r"\b(?:add|put|remove|delete|replace|swap|change|set|make|cancel|approve|cart|bag|basket|checkout|review|instead|or|don't|not|never|ignore|avoid|exclude)\b", discovery_text
     ):
         return hints
     # Match entire phrases only. Variants in parentheses share the base dish.

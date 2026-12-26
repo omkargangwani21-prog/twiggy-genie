@@ -20,6 +20,39 @@ def parse(text, action="search", shown=(), **slots):
     return resolve(Intent(action=action, **slots), text, evidence(text, list(shown)))
 
 
+def test_currency_after_amount_is_a_hard_cap():
+    for text in ("dosa for 175 rupees or less", "lassi ₹175 max", "Rs. 175 tak"):
+        assert safety_rules(text).budget_paise == 17500
+        assert parse(text).price_limit == 175
+    assert safety_rules("in 15 minutes or less").budget_paise is None
+    assert safety_rules("two plates or less").budget_paise is None
+
+
+def test_capped_question_is_discovery_even_with_model_add(web):
+    client, adapter = web
+    headers = signup(client)
+    question = "Could I get Kadai Paneer for 17 rupees or less?"
+    adapter.fixtures[question] = {"action": "add", "dish": "Kadai Paneer"}
+    _, reply = turn(client, headers, "cap", text=question)
+    assert not payloads(reply, "recommendations")[0]["dishes"]
+    assert not client.get("/api/cart").json()["items"]
+    from backend.app.grounding import menu_evidence
+    assert not menu_evidence("dosa or idli for Rs 15 or less", {}, {"dosa", "idli"}, set())
+
+
+def test_clarified_choice_reuses_only_original_list(web):
+    client, adapter = web
+    headers = signup(client)
+    for msg in ("Show me Kadai Paneer", "Perhaps the second one", "Add the second option"):
+        adapter.fixtures[msg] = {"action": "add", "dish": "D1003"}
+    _, found = turn(client, headers, "options", text="Show me Kadai Paneer")
+    dishes = payloads(found, "recommendations")[0]["dishes"]
+    turn(client, headers, "maybe", text="Perhaps the second one")
+    assert not client.get("/api/cart").json()["items"]
+    turn(client, headers, "choose", text="Add the second option")
+    assert client.get("/api/cart").json()["items"][0]["dish_id"] == dishes[1]["dish_id"]
+
+
 def test_currency_and_entity_roles():
     result = parse("Look up d7568 for four under ₹890.50 overall", "add", target="D9999", price_limit=89050)
     assert result.action == "search" and result.dish == "D7568" and not result.target
@@ -276,10 +309,20 @@ def test_venue_recovery_searches_by_family_not_listing_id(web):
     _, second = turn(client, headers, "find-family", text="Try elsewhere")
     turn(client, headers, "retry-listing", text=message)
     _, paraphrase = turn(client, headers, "other-venue", text="Same dish from another restaurant")
+    turn(client, headers, "wrong-again", text=message)
+    _, retry = turn(client, headers, "another", text="Could you check another restaurant for it?")
+    assert payloads(retry, "recommendations") == payloads(second, "recommendations")
     assert payloads(paraphrase, "recommendations") == payloads(second, "recommendations")
     options = payloads(second, "recommendations")[0]["dishes"]
     assert options and all("Kadai Paneer" in d["name"] for d in options)
     assert not client.get("/api/cart").json()["items"]
+
+
+def test_natural_questions_and_uncertain_choices():
+    assert evidence("Do you have masala dosa tonight?", [])["dish"] == "masala dosa"
+    assert evidence("Does anyone serve pav bhaji right now?", [])["dish"] == "pav bhaji"
+    for text in ("Maybe the first one", "Add either the first or second", "Make it two, no three"):
+        assert evidence(text, ["D0001", "D0002"])["action"] == "clarify"
 
 
 def test_followup_preserves_portions_and_requires_one_selection():
@@ -353,6 +396,12 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     assert frequent_dish(engine, "other-user") is None
     _, events = turn(client, headers, "d", text="My usual")
     assert payloads(events, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
+    _, other_place = turn(client, headers, "else", text="Can I get my usual somewhere else?")
+    dishes = payloads(other_place, "recommendations")[0]["dishes"]
+    assert dishes and all(d["restaurant_id"] != "R041" and "Kadai Paneer" in d["name"] for d in dishes)
+    assert not client.get("/api/cart").json()["items"]
+    _, alternate = turn(client, headers, "alternate", text="My usual from another restaurant")
+    assert payloads(alternate, "recommendations")[0]["dishes"] == dishes
     _, branch = turn(client, headers, "branch", text="What do I usually order at Dosa House 41?")
     assert [d["dish_id"] for d in payloads(branch, "recommendations")[0]["dishes"]] == ["D1003"]
     _, empty = turn(client, headers, "other", text="My usual from R011")

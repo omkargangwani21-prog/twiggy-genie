@@ -31,12 +31,16 @@ EXPLICIT_COMMANDS = {
 def recovery_search(message, offer):
     """Resolve only explicit, read-only replies to the previous session-bound offer."""
     text = " ".join(message.casefold().split()).rstrip(".!?").removesuffix(" please").rstrip(",")
-    if offer.get("term") and text in {
+    elsewhere = re.fullmatch(
+        r"(?:(?:can|could|would) you )?(?:please )?(?:check|try|look at|search) "
+        r"(?:another|a different) (?:place|restaurant|branch)(?: for (?:it|that|the same dish))?", text,
+    )
+    if offer.get("term") and (elsewhere or text in {
         "try elsewhere", "same dish elsewhere", "another restaurant", "same dish from another restaurant",
         "anywhere else", "check another place", "same dish somewhere else", "kisi aur restaurant se",
         "try another restaurant", "dusri jagah", "kahi aur", "kahin aur", "same dish kahi aur",
         "same dish kahin aur", "try the same dish elsewhere", "same thing elsewhere",
-    }:
+    }):
         return offer["term"], offer["quantity"], None, offer.get("restaurant_id")
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
                 "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
@@ -264,7 +268,11 @@ class AgentWorker:
             r"(?:(?:show|repeat|reorder|check)(?: me)? my (?:last|previous) order|what did i order last time|pichla order dikhao)[?.!]*",
             message.casefold(),
         )
-        if recent or history_request:
+        usual_elsewhere = re.fullmatch(
+            r"(?:(?:can|could) i get |(?:show|find)(?: me)? )?my usual(?: dish)? "
+            r"(?:somewhere else|elsewhere|(?:at|from) (?:another|a different) (?:place|restaurant))", phrase,
+        )
+        if recent or history_request or usual_elsewhere:
             quantity = 1
             if recent:
                 lines = await run_in_threadpool(last_order_lines, self.engine, job.session.owner)
@@ -274,7 +282,7 @@ class AgentWorker:
                     return
                 previous, quantity = lines[0] if lines else (None, 1)
             else:
-                if history_request[1]:
+                if not usual_elsewhere and history_request[1]:
                     # Never turn an unknown branch into an account-wide history lookup.
                     venues = await run_in_threadpool(lambda: self.menu_terms.venues)
                     branch = " ".join(history_request[1].split())
@@ -288,6 +296,13 @@ class AgentWorker:
                 where = " at that restaurant" if restaurant_id else ""
                 await self.say(job, f"I don't have any non-cancelled orders{where} to go on. Which dish would you like?")
                 return
+            if usual_elsewhere:
+                menu = await run_in_threadpool(lambda: self.menu_terms)
+                if previous not in menu.sources or previous not in menu.by_id:
+                    await self.say(job, "I can't identify that past listing. Which dish should I look up?")
+                    return
+                preference["exclude_restaurant_id"] = menu.sources[previous]
+                previous = menu.by_id[previous].split(" (")[0]
             # Resolve history on the server. Never send order history to the provider.
             history_request = True
             hints = {"action": "search", "dish": previous, "quantity": quantity}
@@ -349,6 +364,13 @@ class AgentWorker:
             await self.say(job, "Please state the cart or checkout action you want explicitly.")
             return None
         if intent.action in {"stop", "clarify"}:
+            # A clarification about these options keeps their original session and expiry.
+            if (intent.action == "clarify" and state["shown"] and not job.interrupted_approval
+                    and explicit.get("action") == "clarify"
+                    and re.search(r"\b(?:first|second|third|fourth|fifth|that one)\b", phrase)):
+                await run_in_threadpool(save_shown, self.engine, job, previous)
+                await self.say(job, "Which option from the previous list should I use? Your cart is unchanged.")
+                return None
             await self.say(job, "Checkout is stopped." if intent.action == "stop" else "Which dish and quantity would you like?")
             return None
         async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
