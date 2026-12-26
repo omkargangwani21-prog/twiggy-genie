@@ -753,6 +753,8 @@ def test_hinglish_unclear_corrections_never_commit(web):
 @pytest.mark.parametrize("message,mild", [
     ("Please show me mild dishes", True),
     ("Only mild snacks", True),
+    ("May I browse mild options?", True),
+    ("Could you recommend something spicy?", False),
     ("Something tikha please", False),
     ("Suggest spicy options", False),
 ])

@@ -24,7 +24,8 @@ def evidence(message, shown, shown_quantity=1):
     text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
     # A standalone heat preference is sufficient for read-only discovery.
     heat = re.fullmatch(
-        r"(?:(?:show me|find|suggest|recommend) )?(?:(?:only|something|anything) )?"
+        r"(?:(?:(?:can|could|would) you )?(?:show me|find|suggest|recommend) |"
+        r"(?:can|could|may) i (?:see|browse) )?(?:(?:only|something|anything) )?"
         r"(mild|spicy|teekha|tikha)(?: (?:food|dishes|options|meals|snacks))?(?: only)?", text,
     )
     if heat:
