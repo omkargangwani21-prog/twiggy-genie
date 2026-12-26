@@ -32,7 +32,8 @@ def recovery_search(message, offer):
     text = " ".join(message.casefold().split()).rstrip(".!?").removesuffix(" please").rstrip(",")
     if offer.get("term") and text in {
         "try elsewhere", "same dish elsewhere", "another restaurant", "same dish from another restaurant",
-        "try another restaurant", "dusri jagah", "kahi aur", "kahin aur",
+        "try another restaurant", "dusri jagah", "kahi aur", "kahin aur", "same dish kahi aur",
+        "same dish kahin aur", "try the same dish elsewhere", "same thing elsewhere",
     }:
         return offer["term"], offer["quantity"], None
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
@@ -242,8 +243,8 @@ class AgentWorker:
             elif not hints.get("action"):
                 hints = menu_evidence(message, hints, names, cuisines)
         history_request = re.fullmatch(
-            r"(?:(?:show|suggest|find|recommend)(?: me)? )?(?:my usual(?: dish)?|my most ordered dish|what do i usually order)[?.!]*",
-            message.casefold(),
+            r"(?:(?:show|suggest|find|recommend)(?: me)? )?(?:my usual(?: dish)?|my most ordered dish|what do i usually order)"
+            r"(?: (?:from|at) (.+?))?[?.!]*", phrase,
         )
         recent = re.fullmatch(
             r"(?:(?:show|repeat|reorder|check)(?: me)? my (?:last|previous) order|what did i order last time|pichla order dikhao)[?.!]*",
@@ -259,9 +260,19 @@ class AgentWorker:
                     return
                 previous, quantity = lines[0] if lines else (None, 1)
             else:
-                previous = await run_in_threadpool(frequent_dish, self.engine, job.session.owner)
+                if history_request[1]:
+                    # Never turn an unknown branch into an account-wide history lookup.
+                    venues = await run_in_threadpool(lambda: self.menu_terms[2])
+                    branch = " ".join(history_request[1].split())
+                    matches = [rid for rid, name in venues if branch in {rid.casefold(), name.casefold()}]
+                    if len(matches) != 1:
+                        await self.say(job, "Which restaurant do you mean? Please give one full name or restaurant ID.")
+                        return
+                    restaurant_id = matches[0]
+                previous = await run_in_threadpool(frequent_dish, self.engine, job.session.owner, restaurant_id)
             if not previous:
-                await self.say(job, "I don't have any non-cancelled orders to go on. Which dish would you like?")
+                where = " at that restaurant" if restaurant_id else ""
+                await self.say(job, f"I don't have any non-cancelled orders{where} to go on. Which dish would you like?")
                 return
             # Resolve history on the server. Never send order history to the provider.
             history_request = True
@@ -430,7 +441,8 @@ class AgentWorker:
                 return None
             if restaurant_id or term:
                 retry = term if quantity > 1 and suggestions.budget_increase is not None else None
-                await self.offer_alternatives(job, quantity, reason, term if restaurant_id else None,
+                listing = term and re.fullmatch(r"D[0-9]{4}", term, re.I)
+                await self.offer_alternatives(job, quantity, reason, term if restaurant_id or listing else None,
                                               retry_dish=retry, restaurant_id=restaurant_id)
             else:
                 await self.say(job, reason + " You can review your preferences or try fewer portions.")

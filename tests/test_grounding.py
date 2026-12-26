@@ -309,6 +309,13 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     assert frequent_dish(engine, "other-user") is None
     _, events = turn(client, headers, "d", text="My usual")
     assert payloads(events, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
+    _, branch = turn(client, headers, "branch", text="What do I usually order at Dosa House 41?")
+    assert [d["dish_id"] for d in payloads(branch, "recommendations")[0]["dishes"]] == ["D1003"]
+    _, empty = turn(client, headers, "other", text="My usual from R011")
+    assert "at that restaurant" in payloads(empty, "text_delta")[0]["text"]
+    _, unknown = turn(client, headers, "unknown", text="My usual from Dosa House")
+    assert "Which restaurant" in payloads(unknown, "text_delta")[0]["text"]
+    assert not payloads(unknown, "tool_started") and not payloads(empty, "tool_started")
     _, recent = turn(client, headers, "recent", text="Pichla order dikhao")
     assert payloads(recent, "recommendations")[0]["dishes"][0]["dish_id"] == "D1003"
     assert not client.get("/api/cart").json()["items"]
@@ -515,3 +522,18 @@ def test_smaller_portion_rechecks_listing_without_mutating_cart(web):
     assert len(adapter.messages) == 1
     assert not client.get("/api/cart").json()["items"]
     assert not client.get("/api/orders").json()
+
+
+def test_over_budget_listing_can_recover_same_dish_only_with_consent(web):
+    client, adapter = web
+    headers = signup(client, budget=250)
+    request = "Show me D1020"
+    adapter.fixtures[request] = {"action": "add", "dish": "D1020"}
+    _, miss = turn(client, headers, "expensive", text=request)
+    assert not payloads(miss, "recommendations")[0]["dishes"]
+    assert "try elsewhere" in payloads(miss, "text_delta")[-1]["text"]
+    _, retry = turn(client, headers, "elsewhere", text="Same dish kahin aur please")
+    dishes = payloads(retry, "recommendations")[0]["dishes"]
+    assert dishes and all("Kadai Paneer" in d["name"] and d["price"] <= 250 for d in dishes)
+    assert len(adapter.messages) == 1
+    assert not client.get("/api/cart").json()["items"] and not client.get("/api/orders").json()
