@@ -16,7 +16,7 @@ The signed-in Round 2 brief confirms that `POST /api/eval/token` accepts a JSON 
 
 Twiggy Genie supports independent assistants over Streamable HTTP at `/mcp`. The application uses the same commerce service for MCP and Genie. An evaluator can order with inference off. The [40-profile sample evaluation](EVALUATION.md) measures the local web agent separately.
 
-The signed-in brief and official catalogue README inform this matrix. The supplemental `find_dishes` tool accepts an optional `restaurant_id` on builds containing the venue filter. Check `tools/list` first. A closed venue or one outside the user's city produces an explicit rejection. No eligible result at a requested venue leaves the cart unchanged.
+The signed-in brief and official catalogue README inform this matrix. The supplemental `find_dishes` tool accepts an optional `restaurant_id` on builds containing the venue filter. Use `exclude_restaurant_id` when a customer explicitly requests another venue. The exclusion applies before ranking, counting and calculating budget gaps. Check `tools/list` first. A closed venue or one outside the user's city produces an explicit rejection. No eligible result at a requested venue leaves the cart unchanged.
 
 ### First connection
 

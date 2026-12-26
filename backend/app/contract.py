@@ -89,6 +89,7 @@ class Menu(StrictModel):
 
 
 class FindDishes(StrictModel):
+    exclude_restaurant_id: RestaurantId | None = None
     meal: Literal["breakfast", "lunch", "snack", "dinner", "late"] | None = None
     exclude_name: SearchText | None = None
     restaurant_id: RestaurantId | None = None

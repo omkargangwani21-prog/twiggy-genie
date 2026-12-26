@@ -571,5 +571,45 @@ def test_over_budget_listing_can_recover_same_dish_only_with_consent(web):
     _, retry = turn(client, headers, "elsewhere", text="Same dish kahin aur please")
     dishes = payloads(retry, "recommendations")[0]["dishes"]
     assert dishes and all("Kadai Paneer" in d["name"] and d["price"] <= 250 for d in dishes)
+    # D1003 fits but is sold by the same restaurant as the unavailable listing.
+    assert all(d["restaurant_id"] != "R041" for d in dishes)
+    assert len(adapter.messages) == 1
+    assert not client.get("/api/cart").json()["items"] and not client.get("/api/orders").json()
+
+    select = "Put the first one in my bag"
+    adapter.fixtures[select] = {"action": "add"}
+    turn(client, headers, "choose-elsewhere", text=select)
+    approve_selected_dish(client, adapter, headers, dishes[0])
+
+
+@pytest.mark.parametrize("city,reply", [
+    ("Bengaluru", "Kisi aur restaurant se"), ("Chennai", "Check another place"),
+    ("Delhi", "Same dish somewhere else"), ("Hyderabad", "Anywhere else?"),
+    ("Mumbai", "Try another restaurant"), ("Pune", "Dusri jagah"),
+])
+def test_new_venue_recovery_across_cities(web, dataset, city, reply):
+    # Require cheaper portions at BOTH the original venue and a competitor.
+    # The catalogue, not the model or recommender, determines valid answers.
+    venues, menu, _ = load_dataset(dataset)
+    local = {v.id for v in venues if v.city == city and v.is_open}
+    available = [d for d in menu if d.restaurant_id in local and d.veg_type == "veg"]
+    for original in available:
+        family = original.name.split(" (")[0]
+        cheaper = [d for d in available if d.name.split(" (")[0] == family and d.price < original.price]
+        eligible = {d.id for d in cheaper if d.restaurant_id != original.restaurant_id}
+        if eligible and len(eligible) < len(cheaper):
+            break
+    else:
+        pytest.fail("No listing with both same-venue and different-venue alternatives")
+
+    client, adapter = web
+    headers = signup(client, city=city, budget=float(original.price) - 0.01)
+    request = f"Can I get {original.id} today?"
+    adapter.fixtures[request] = {"action": "preview"}
+    _, first = turn(client, headers, "listing", text=request)
+    assert "try elsewhere" in payloads(first, "text_delta")[-1]["text"]
+    _, follow = turn(client, headers, "other-venue", text=reply)
+    options = payloads(follow, "recommendations")[0]["dishes"]
+    assert options and all(d["dish_id"] in eligible for d in options)
     assert len(adapter.messages) == 1
     assert not client.get("/api/cart").json()["items"] and not client.get("/api/orders").json()

@@ -1,6 +1,7 @@
 import re
 import time
 from functools import cached_property
+from typing import NamedTuple
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -32,17 +33,18 @@ def recovery_search(message, offer):
     text = " ".join(message.casefold().split()).rstrip(".!?").removesuffix(" please").rstrip(",")
     if offer.get("term") and text in {
         "try elsewhere", "same dish elsewhere", "another restaurant", "same dish from another restaurant",
+        "anywhere else", "check another place", "same dish somewhere else", "kisi aur restaurant se",
         "try another restaurant", "dusri jagah", "kahi aur", "kahin aur", "same dish kahi aur",
         "same dish kahin aur", "try the same dish elsewhere", "same thing elsewhere",
     }:
-        return offer["term"], offer["quantity"], None
+        return offer["term"], offer["quantity"], None, offer.get("restaurant_id")
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
                 "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
-        return None, offer["quantity"], None
+        return None, offer["quantity"], None, None
     if offer.get("retry_dish"):
         match = re.fullmatch(rf"(?:try|check|show me|what about) (?:just )?({COUNT}) (?:portions?|plates?|servings?)(?: instead)?", text)
         if match and 0 < count(match[1]) < offer["quantity"]:
-            return offer["retry_dish"], count(match[1]), offer.get("restaurant_id")
+            return offer["retry_dish"], count(match[1]), offer.get("restaurant_id"), None
     return None
 
 
@@ -101,6 +103,14 @@ def _grounded_term(term, message, hints):
     return None
 
 
+class MenuTerms(NamedTuple):
+    names: set[str]
+    cuisines: set[str]
+    venues: list
+    by_id: dict[str, str]
+    sources: dict[str, str]
+
+
 class AgentWorker:
     resolved_observer = None
 
@@ -114,13 +124,14 @@ class AgentWorker:
         from backend.app.db import dishes, restaurants
 
         with self.engine.connect() as conn:
-            by_id = dict(conn.execute(select(dishes.c.id, dishes.c.name)).all())
+            listings = conn.execute(select(dishes.c.id, dishes.c.name, dishes.c.restaurant_id)).all()
+            by_id = {d.id: d.name for d in listings}
             names = {name.split(" (")[0].casefold() for name in by_id.values()}
             cuisines = {s.casefold() for s in conn.scalars(select(restaurants.c.cuisine).distinct())}
             venues = conn.execute(select(restaurants.c.id, restaurants.c.name)).all()
         # A two-word trailing phrase can identify a regional variant without its prefix.
         names.update({" ".join(name.split()[-2:]) for name in names if len(name.split()) >= 3})
-        return names, cuisines, venues, by_id
+        return MenuTerms(names, cuisines, venues, by_id, {d.id: d.restaurant_id for d in listings})
 
     async def event(self, job, kind, payload):
         await run_in_threadpool(add_event, self.engine, job.turn_id, kind, payload)
@@ -220,12 +231,15 @@ class AgentWorker:
                 else:
                     await self.say(job, f"Skipping your usual {usual.name} and its portion variants this time.")
         elif recovery:
-            dish, quantity, restaurant_id = recovery
+            dish, quantity, restaurant_id, excluded = recovery
+            if excluded:
+                preference["exclude_restaurant_id"] = excluded
             hints = {"action": "search", "dish": dish, "quantity": quantity}
             if dish:
                 message = dish
         elif self.inference.enabled and not job.request.quick_command:
-            names, cuisines, venues, _ = await run_in_threadpool(lambda: self.menu_terms)
+            menu = await run_in_threadpool(lambda: self.menu_terms)
+            names, cuisines, venues = menu.names, menu.cuisines, menu.venues
             restaurant_id, query = venue_reference(message, venues)
             if not restaurant_id:
                 partial = partial_venue(message, venues)
@@ -262,7 +276,7 @@ class AgentWorker:
             else:
                 if history_request[1]:
                     # Never turn an unknown branch into an account-wide history lookup.
-                    venues = await run_in_threadpool(lambda: self.menu_terms[2])
+                    venues = await run_in_threadpool(lambda: self.menu_terms.venues)
                     branch = " ".join(history_request[1].split())
                     matches = [rid for rid, name in venues if branch in {rid.casefold(), name.casefold()}]
                     if len(matches) != 1:
@@ -280,7 +294,7 @@ class AgentWorker:
         state["evidence"] = hints
         if self.inference.enabled and not job.request.quick_command and not history_request and not recovery and not preference and not partial:
             intent = await self.inference.extract(job.session.owner, job.turn_id, message, state)
-            intent = menu_request(intent, message, hints, self.menu_terms[3].values())
+            intent = menu_request(intent, message, hints, self.menu_terms.by_id.values())
             if query is None:
                 # Extract constraints from free-form requests before offering other branches.
                 partial = partial_venue(message, venues, include_branch=True)
@@ -393,8 +407,9 @@ class AgentWorker:
     async def offer_alternatives(self, job, quantity, reason, term=None, *, retry_dish=None, restaurant_id=None):
         # An ID names a single listing. Offer a new search by dish family, with consent.
         if term and re.fullmatch(r"D[0-9]{4}", term.upper()):
-            by_id = await run_in_threadpool(lambda: self.menu_terms[3])
-            name = by_id.get(term.upper())
+            menu = await run_in_threadpool(lambda: self.menu_terms)
+            restaurant_id = restaurant_id or menu.sources.get(term.upper())
+            name = menu.by_id.get(term.upper())
             term = name.split(" (")[0] if name else None
         await run_in_threadpool(save_shown, self.engine, job, {
             "quantity": quantity, "term": term, "session": job.session.key, "expires": self.now() + 180,
@@ -419,7 +434,7 @@ class AgentWorker:
                                       restaurant_id=restaurant_id, **(preference or {}))
         if isinstance(suggestions, Failure):
             if restaurant_id and suggestions.error.code in {"WRONG_CITY", "RESTAURANT_CLOSED", "RESTAURANT_NOT_FOUND"}:
-                await self.offer_alternatives(job, quantity, suggestions.error.message, term)
+                await self.offer_alternatives(job, quantity, suggestions.error.message, term, restaurant_id=restaurant_id)
                 return None
             return suggestions.error.model_dump()
         dishes = suggestions.dishes

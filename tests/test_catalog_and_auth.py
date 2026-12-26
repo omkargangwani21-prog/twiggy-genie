@@ -176,3 +176,15 @@ def test_closed_restaurant_and_gluten_controls(dataset, client):
     tool(client, actor, "add_to_cart", "RESTAURANT_CLOSED", dish_id=dish.id)
     wheat_free = issue(client, allergens=["gluten"])
     tool(client, wheat_free, "add_to_cart", "ALLERGEN_CONFLICT", dish_id="D1007")
+
+
+def test_other_restaurant_filter_precedes_ranking_and_budget_hints(client):
+    actor = issue(client, budget=250)
+    tool(client, actor, "find_dishes", "INVALID_INPUT", exclude_restaurant_id="bad")
+    args = dict(query="Kadai Paneer", exclude_restaurant_id="R041")
+    other = tool(client, actor, "find_dishes", **args)
+    assert other["dishes"] and all(d["restaurant_id"] != "R041" for d in other["dishes"])
+    excluded = tool(client, actor, "find_dishes", restaurant_id="R041", **args)
+    assert excluded["match_count"] == 0 and not excluded["dishes"]
+    assert excluded.get("closest_total") is None and excluded.get("budget_increase") is None
+    assert not tool(client, actor, "view_cart")["items"]
