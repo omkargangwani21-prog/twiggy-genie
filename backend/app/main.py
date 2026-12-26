@@ -147,7 +147,16 @@ def create_app(engine=None, now=None, *, intent_adapter=None, inference_enabled=
     if (dist / "index.html").is_file():
         @app.get("/", include_in_schema=False)
         def index():
-            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+            return FileResponse(dist / "index.html", headers={
+                "Cache-Control": "no-cache",
+                "Content-Security-Policy": (
+                    "default-src 'self'; base-uri 'none'; object-src 'none'; "
+                    "frame-ancestors 'none'; form-action 'self'"
+                ),
+                "X-Frame-Options": "DENY",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            })
 
         app.mount("/assets", StaticFiles(directory=dist / "assets"))
 

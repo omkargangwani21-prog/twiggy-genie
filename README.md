@@ -1,6 +1,12 @@
 # Twiggy Genie
 
-## Release checks · 26 December
+## Hosted verification · 27 December 2026
+
+On `0a3969a`, the hosted mobile Qwen conversation changed a quantity, required explicit ₹456 approval and returned exactly one receipt. The same order and its tracking updates were available after reload. Five hosted Chrome scenarios passed, including two-account group checkout, ingredient discovery, mild recommendations and personal token revocation. A separate keyboard check found a focus issue on closing Preferences.
+
+The [external MCP checks](EXTERNAL_MCP.md) covered the public gateway. The SQLite and TLS PostgreSQL 18 suites each passed 216/216, and all four Worker tests passed. The public sample result below is from the earlier locked run. Open the kitchen directly in a browser tab for checkout.
+
+## Earlier release checks · 26 December
 
 - The local release candidate (app `6d3ecf7`, tests `8c5e182`) passed 209/209 on SQLite and 209/209 on isolated TLS PostgreSQL 18. The frontend production build, 11 local Chrome scenarios and four gateway tests passed. Chrome used controlled adapters and manual ordering. Both themes were checked at widths of 320, 390, 768, 1280 and 1536 pixels.
 - [External client checks](EXTERNAL_MCP.md) passed 28/28 on disposable loopback HTTP with a test clock and 18/18 over local HTTPS with PostgreSQL. These developer simulations are separate from the organizer’s private evaluation. The deployed version may differ.

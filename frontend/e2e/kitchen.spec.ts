@@ -466,7 +466,17 @@ test("assistant credential is shown once and revocation persists", async ({page:
 test("discovery filters, theme matrix and collapsible conversation", async ({page:p}) => {
   test.setTimeout(90000);
   await p.setViewportSize({ width:390,height:844 });
+  const root = await p.request.get("/");
+  expect(root.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(root.headers()["referrer-policy"]).toBe("no-referrer");
   await signup(p, "phase4");
+  const icon = await p.locator('link[rel="icon"]').getAttribute("href");
+  expect((await p.request.get(icon!)).headers()["content-type"]).toContain("image/");
+  await button(p, "Preferences").focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("dialog")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(button(p, "Preferences")).toBeFocused();
   await expect(p.locator(".place-info")).toContainText(/Open.*★.*min/);
   for (const theme of ["light","dark"]) {
     if (theme === "dark") await click(p,"Dark theme");

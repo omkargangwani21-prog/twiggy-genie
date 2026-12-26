@@ -1,5 +1,9 @@
 # External MCP readiness
 
+## Public verification · 27 December 2026
+
+The public Worker and Render `0a3969a` passed 18/18 scenarios with the Python SDK and raw JSON-RPC. The run recorded 119 calls, 23 expected errors, p95 401.18 ms per tool call and zero observed policy violations. The independent TypeScript SDK discovered 12 tools, placed a ₹409 simulated order, tracked it and cancelled it. Inspector returned an authenticated empty cart. A separate ₹272 receipt and its bearer survived deployment from `8b4c291` to `0a3969a`. These warm checks do not establish cold-start reliability.
+
 ## Connect a personal assistant
 
 1. Sign in to the kitchen and open **Preferences → Connect an MCP assistant**. Use the Streamable HTTP URL shown there.
