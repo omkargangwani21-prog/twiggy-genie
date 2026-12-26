@@ -7,12 +7,13 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BeforeValidator, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from backend.app import browser, contract as c
+from backend.app.commerce import order_timeline
 from backend.app.catalog import load_customer, read_menu
-from backend.app.db import carts, cart_requests, addresses, order_items, orders, profiles, tokens, transaction
+from backend.app.db import carts, cart_requests, addresses, order_events, order_items, orders, profiles, restaurants as restaurant_table, tokens, transaction
 from backend.app.identity import SCOPE, timestamp, digest
 from backend.app.turns import enqueue, get_turn_events, TurnRequest
 from backend.app.web_tables import group_lists, conversations, order_constraints, turns
@@ -220,12 +221,21 @@ def place(args: c.Place, request: Request, session: WriteSession):
 @router.get("/orders")
 def order_list(request: Request, session: ReadSession):
     with request.app.state.commerce.engine.connect() as connection:
-        rows = connection.execute(select(orders).where(orders.c.user_id == session.owner)
+        now = request.app.state.commerce.now()
+        last_event = select(func.max(order_events.c.at)).where(
+            order_events.c.order_id == orders.c.id,
+        ).scalar_subquery()
+        rows = connection.execute(select(orders, restaurant_table.c.name.label("restaurant_name"),
+                                         last_event.label("last_event"))
+                                  .join(carts, carts.c.id == orders.c.cart_id)
+                                  .outerjoin(restaurant_table, restaurant_table.c.id == carts.c.restaurant_id)
+                                  .where(orders.c.user_id == session.owner)
                                   .order_by(orders.c.placed_at.desc(), orders.c.id).limit(50)).mappings().all()
         lines = {o["id"]: [] for o in rows}
         for item in connection.execute(select(order_items).where(order_items.c.order_id.in_(list(lines)))).mappings():
             lines[item["order_id"]].append({key: item[key] for key in ("dish_id", "name", "quantity")})
         return [{"order_id": o["id"], "items": lines[o["id"]], "total": c.from_paise(o["total_paise"]),
+                 "restaurant_name": o["restaurant_name"], "status": order_timeline(o, max(now, o["last_event"] or o["placed_at"]))[-1][0],
                  "placed_at": timestamp(o["placed_at"])}
                 for o in rows]
 

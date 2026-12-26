@@ -69,7 +69,10 @@ def _cart_warnings(venue, lines, profile):
         if conflict:
             warnings.append((conflict[0], f'{line["name"]}: {conflict[1]}'))
     if not within_budget(_total(lines), profile["budget_paise"]):
-        warnings.append(("BUDGET_EXCEEDED", "The order exceeds your current budget."))
+        amount = c.from_paise(_total(lines))
+        limit = c.from_paise(profile["budget_paise"])
+        warnings.append(("BUDGET_EXCEEDED", f"₹{amount:,.2f} exceeds your ₹{limit:,.2f} budget. "
+                         "Reduce the quantity or choose a cheaper dish."))
     if lines and profile["rules"].max_eta_minutes is not None:
         eta = max(line["prep_minutes"] for line in lines) + travel_minutes(venue, profile["destination"])
         if eta > profile["rules"].max_eta_minutes:
@@ -390,7 +393,7 @@ def _effective_order_time(connection, order, now):
     return max(now, last_event if last_event is not None else order["placed_at"])
 
 
-def _tracking(connection, order, now):
+def order_timeline(order, now):
     placed, cancelled = order["placed_at"], order["cancelled_at"]
     cutoff = cancelled if cancelled is not None else now
     timeline = [
@@ -399,6 +402,11 @@ def _tracking(connection, order, now):
     ]
     if cancelled is not None:
         timeline.append(("CANCELLED", cancelled))
+    return timeline
+
+
+def _tracking(connection, order, now):
+    timeline = order_timeline(order, now)
     insert = upsert(connection, order_events)
     connection.execute(insert.on_conflict_do_nothing(), [
         {"order_id": order["id"], "status": status, "at": at} for status, at in timeline

@@ -699,3 +699,46 @@ summary {
 .assistant-access button {
   margin: 4px;
 }
+
+.place-info, .chat-tools, .rules {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.place-info { margin: -6px 0 14px; }
+.place-info button, .chat-tools button { color: var(--accent); padding: 4px 8px; }
+.technical { display: block; color: var(--muted); }
+article h3 { overflow-wrap: anywhere; }
+article b.end { white-space: nowrap; }
+.room .follow .wrap { flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
+.room .follow .pill { flex-shrink: 0; }
+.auth > div small { display: block; margin-top: 12px; }
+@media (max-width: 700px) {
+  .hero { margin: 14px 0 18px; }
+  .hero .wrap { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
+  .hero .pill { flex-shrink: 0; }
+  .place-info { font-size: 12px; margin: -12px 0 3px; }
+  .place-info button { font-size: 12px; padding-inline: 2px; }
+  .follow { padding: 0 0 6px; }
+  .follow .wrap { margin: 0 0 4px; }
+  .chat-tools button { font-size: 13px; }
+  .messages { max-height: 31dvh; }
+  .auth > div small { max-width: 80%; }
+  .auth fieldset { padding: 8px; }
+  .auth section { padding: 16px; }
+  .auth form { gap: 7px; }
+}
+
+.auth small:not(:first-child) {
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.auth small:not(:first-child)::before, .auth small:empty { display: none; }

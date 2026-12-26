@@ -31,6 +31,7 @@ import {
 import {
   brand,
   chef,
+  dietLabel,
   Modal,
   Fields,
   AssistantAccess,
@@ -135,7 +136,8 @@ function App() {
           <h1>
             Hungry, <em>friend?</em>
           </h1>
-          <p>Tell Genie your cravings and budget. Review the bag before you approve a simulated order.</p>
+          <p>Tell Genie your cravings and budget. Review your bag before approving a simulated order.</p>
+          <small>Using an AI assistant? Sign in, then open Preferences → Connect an MCP assistant.</small>
         </div>
         <section>
           {profile === null ? (
@@ -263,6 +265,11 @@ function Kitchen({
     );
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) || 0;
   const rulesText = rules(me);
+  const [fastest, sortByTime] = useState(false);
+  const bagRestaurant = places.find(v => v.restaurant_id === cart?.restaurant_id)?.name;
+  const currentPlace = places.find(v => v.restaurant_id === venue);
+  const [expanded, expand] = useState(true);
+  const visibleMenu = menu.filter(d => d.name.toLowerCase().includes(filter.trim().toLowerCase()));
   async function readMenu(id: string) {
     const rows = id
       ? (await api<{ dishes: Dish[] }>("/restaurants/" + id + "/menu")).dishes
@@ -271,7 +278,7 @@ function Kitchen({
       .filter((d) => d.eligible)
       .sort((a, b) => priority(a) - priority(b) || a.price - b.price);
     const featured = ranked.filter(
-      (d, i) => ranked.findIndex((x) => x.name === d.name) === i,
+      (d, i) => ranked.findIndex((x) => x.name.split(" (")[0] === d.name.split(" (")[0]) === i,
     );
     fill([...featured, ...ranked.filter((d) => !featured.includes(d))]);
     choose(id);
@@ -570,7 +577,7 @@ function Kitchen({
   );
   const receipt = (
     <>
-      <small>Live bag · {places.find(v => v.restaurant_id === cart?.restaurant_id)?.name || me.city}</small>
+      <small>Live bag · {bagRestaurant || me.city}</small>
       {!count && <p>Your bag is empty.</p>}
       {cart?.items.map((l) => (
         <div className="line" key={l.line_id}>
@@ -673,7 +680,7 @@ function Kitchen({
     : ["Paneer", "Chole", "Jeera Rice"];
   const shortcuts = (
     <div className="wrap">
-      {(chatEnabled ? [...options, "Suggest for now", "My usual", ...(order ? ["Cheaper than my usual"] : [])] : options).map((t) => (
+      {(chatEnabled ? [...options, "Suggest for now", "My usual", ...(order ? ["Cheaper than my usual"] : [])] : options).filter(t => !chat || expanded || ["Review", "Stop checkout"].includes(t)).map((t) => (
         <button
           className="pill"
           key={t}
@@ -698,21 +705,23 @@ function Kitchen({
         <button onClick={() => switchRoom(false)}>{brand}</button>
         <button
           className="end"
+          disabled={busy}
           aria-label="Preferences"
           onClick={() => navigate("Preferences")}
         >
           <SlidersHorizontal />
           <span>
-            {me.city} · {me.diet}
+            {me.city} · {dietLabel(me.diet)}
           </span>
         </button>
-        <button aria-label="Orders" onClick={() => run(list)}>
+        <button disabled={busy} aria-label="Orders" onClick={() => run(list)}>
           <History />
           <span>Orders</span>
         </button>
         {appearance}
         <button
           className="primary"
+          disabled={busy}
           aria-label={"Bag · " + count}
           onClick={() => navigate("Your bag")}
         >
@@ -730,7 +739,9 @@ function Kitchen({
             </button>
           )}
         </div>
-        {rulesText && <p className="rules">Chat filters · {rulesText}</p>}
+        {rulesText && <div className="rules">Chat filters · {rulesText}
+          <button className="pill" disabled={busy} onClick={() => navigate("Preferences")}>Edit filters</button>
+        </div>}
         {!panel && alert}
         {!chat && log.length > 0 && (
           <button onClick={() => switchRoom(true)}>
@@ -741,7 +752,7 @@ function Kitchen({
           cart?.warnings.length !== 0 &&
           cart?.warnings.map((w) => (
             <p className="warn" key={w}>
-              {w} <button onClick={() => navigate("Your bag")}>Edit bag</button>
+              {w} <button disabled={busy} onClick={() => navigate("Your bag")}>Edit bag</button>
             </p>
           ))}
         {busy && (
@@ -782,7 +793,7 @@ function Kitchen({
                   value={venue}
                   onChange={(e) => run(() => readMenu(e.target.value))}
                 >
-                  {places.map((v) => (
+                  {(fastest ? [...places].sort((a,b) => a.eta_minutes - b.eta_minutes) : places).map((v) => (
                     <option key={v.restaurant_id} value={v.restaurant_id}>
                       {v.name} · {v.cuisine}
                     </option>
@@ -790,17 +801,13 @@ function Kitchen({
                 </select>
               )}
             </div>
-            {cardList(
-              menu.filter((d) =>
-                d.name.toLowerCase().includes(filter.toLowerCase()),
-              ),
-            )}
-            {!busy &&
-              !menu.some((d) =>
-                d.name.toLowerCase().includes(filter.toLowerCase()),
-              ) && (
-                <p>No dishes match. Try another name or check preferences.</p>
-              )}
+            <div className="place-info">
+              {currentPlace && <span>{currentPlace.is_open ? "Open" : "Closed"} · ★ {currentPlace.rating} · {currentPlace.eta_minutes} min · {visibleMenu.length} dishes</span>}
+              {places.length > 1 && <button aria-pressed={fastest} onClick={() => sortByTime(!fastest)}>{fastest ? "Reset sort" : "Fastest first"}</button>}
+              {filter && <button onClick={() => search("")}>Clear filter</button>}
+            </div>
+            {cardList(visibleMenu)}
+            {!busy && !visibleMenu.length && <p>No dishes match. Try another name or check preferences.</p>}
           </>
         ) : (
           <div className="room">
@@ -826,9 +833,11 @@ function Kitchen({
               {!busy && !panel && <ReadReply messages={log} />}
               {trace.length > 0 && (
                 <details>
-                  <summary>Activity · {trace.length}</summary>
+                  <summary>Activity · {trace.length} · {trace.at(-1)?.endsWith("failed") ? "Needs attention" : busy ? "In progress" : "Finished"}</summary>
                   {trace.map((s, i) => (
-                    <p key={i}>{s}</p>
+                    <p key={i}><b>{stage(s.split(" ")[0] + " · running").replace("…", "")}</b>
+                      {s.endsWith("complete") ? " ✓" : s.endsWith("failed") ? " · Failed" : "…"}
+                      <small className="technical">{s}</small></p>
                   ))}
                 </details>
               )}
@@ -839,6 +848,10 @@ function Kitchen({
               )}
               {matches && cardList(matches)}
               <div className="follow">
+                <div className="chat-tools">
+                  <button aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? "Hide" : "Show"} suggestions</button>
+                  {!!count && <button disabled={busy} onClick={() => navigate("Your bag")}>Bag · {money(cart!.total)}</button>}
+                </div>
                 {shortcuts}
                 {bar}
               </div>
@@ -908,7 +921,7 @@ function Kitchen({
             </form>
           )}
           {panel === "Preferences" && <AssistantAccess />}
-          {busy && <p role="status">Updating…</p>}
+          {busy && <p role="status">{quote ? "Checking approval…" : stage(trace.at(-1))}</p>}
           {panel === "Group order" && <GroupOrder key={invite || "host"} invite={invite} busy={busy} run={run}
             accept={async (choice) => {
               await api("/cart/items", { ...choice, quantity: 1, expected_version: cart?.version });
@@ -920,6 +933,8 @@ function Kitchen({
               {!history.length && <p>No orders yet.</p>}
               {history.map((o) => (
                 <section className="line" key={o.order_id}>
+                  <h3>{o.restaurant_name || "Simulated order"}</h3>
+                  <p>{o.status.replaceAll("_", " ")}</p>
                   <b>
                     {money(o.total)} · {new Date(o.placed_at).toLocaleString("en-GB", {dateStyle:"medium", timeStyle:"short"})}
                   </b>
@@ -953,6 +968,9 @@ function Kitchen({
                   your order.
                 </p>
               )}
+              {bagRestaurant && cart?.version === quote.cart_version &&
+                quote.items.every(item => cart.items.some(line => line.line_id === item.line_id)) &&
+                <h3>{bagRestaurant}</h3>}
               {quote.items.map((i) => (
                 <div key={i.line_id} className="row line">
                   {i.quantity} × {i.name}
@@ -960,9 +978,9 @@ function Kitchen({
                 </div>
               ))}
               <p>
-                {quote.destination} · {quote.eta_minutes} min · Bag v
-                {quote.cart_version}
+                {quote.destination} · {quote.eta_minutes} min
               </p>
+              <details><summary>Order details</summary>Bag v{quote.cart_version}</details>
               <p>
                 Expires {new Date(quote.expires_at).toLocaleTimeString()} ·
                 Simulated order

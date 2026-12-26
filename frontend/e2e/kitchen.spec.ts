@@ -29,6 +29,13 @@ async function ask(p: Page, s: string) {
 test("responsive kitchen, keyboard, loading, recovery, history and cancellation", async ({
   page: p,
 }, info) => {
+  await p.setViewportSize({width: 390, height: 844});
+  await p.goto("http://127.0.0.1:8732/");
+  await expect(button(p, "Create an account")).toBeInViewport();
+  await p.screenshot({path: "../.local/p4-welcome.png"});
+  await click(p, "Create an account");
+  await expect(p.getByLabel("Diet").getByText("Non-vegetarian")).toHaveCount(1);
+  await p.screenshot({path: "../.local/p4-signup.png", fullPage: true});
   await signup(p, "manual", true);
   for (const [width, height] of [
     [1440, 900],
@@ -88,6 +95,9 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   await expect(p.getByRole("dialog")).toContainText("₹456");
   await click(p, "Review order");
   await expect(p.getByRole("heading", { name: "Review order" })).toBeFocused();
+  const restaurant = await p.locator('select[aria-label="Restaurant"] option:checked').textContent();
+  await expect(p.getByRole("dialog").getByRole("heading", {level: 3})).toHaveText(restaurant!.split(" · ")[0]);
+  await p.screenshot({path: "../.local/p4-review.png"});
   await p.keyboard.press("Tab");
   await expect(button(p, "Close")).toBeFocused();
   await p.keyboard.press("Shift+Tab");
@@ -277,6 +287,17 @@ test("quick commands complete an approved mobile checkout with inference off", a
   await expect(button(p, "Bag · 0")).toBeVisible();
   await click(p, "Use menu search");
   await expect(p.getByLabel("Search dishes")).toBeFocused();
+  await p.reload();
+  await click(p, "Orders");
+  const history = p.getByRole("dialog");
+  await expect(history).toContainText("₹456");
+  await expect(history).toContainText("ACCEPTED");
+  await p.route("**/api/orders/*/events", route => route.fulfill({status: 503}), {times: 1});
+  await click(p, "Track order");
+  await expect(button(p, "Retry tracking")).toBeVisible();
+  await click(p, "Retry tracking");
+  await expect(history.locator("li").filter({hasText:"ACCEPTED"})).toHaveCount(1);
+  await expect(history).toContainText("Estimated delivery");
 });
 
 test("time suggestions and controlled dictation preserve user control", async ({page: p}) => {
@@ -421,7 +442,7 @@ test("new password confirmation and visibility", async ({ page: p }) => {
 
 test("assistant credential is shown once and revocation persists", async ({page: p}) => {
   await p.setViewportSize({width:390,height:844});
-  await signup(p, "access");
+  await signup(p, "access", true);
   await click(p, "Preferences");
   const section = p.getByText("Connect an MCP assistant");
   await section.click();
@@ -440,4 +461,34 @@ test("assistant credential is shown once and revocation persists", async ({page:
   await expect(p.getByText("No active personal tokens.")).toBeVisible();
   await click(p, "Refresh access");
   await expect(p.getByText("No active personal tokens.")).toBeVisible();
+});
+
+test("discovery filters, theme matrix and collapsible conversation", async ({page:p}) => {
+  test.setTimeout(90000);
+  await p.setViewportSize({ width:390,height:844 });
+  await signup(p, "phase4");
+  await expect(p.locator(".place-info")).toContainText(/Open.*★.*min/);
+  for (const theme of ["light","dark"]) {
+    if (theme === "dark") await click(p,"Dark theme");
+    for (const width of [320,390,768,1280,1536]) {
+      await p.setViewportSize({width,height:width===320?640:900});
+      await expect.poll(()=>p.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await p.screenshot({path:"../.local/p4-"+theme+"-"+width+".png"});
+    }
+  }
+  await click(p, "Fastest first");
+  await expect(button(p, "Reset sort")).toHaveAttribute("aria-pressed", "true");
+  await click(p, "Reset sort");
+  await p.getByLabel("Filter this menu").fill("nonexistent meal");
+  await expect(p.getByText(/No dishes match/)).toBeVisible();
+  await click(p,"Clear filter");
+  await expect(button(p,/Add .*D1003/)).toBeVisible();
+  await p.setViewportSize({width:390,height:844});
+  await ask(p,"Kadai Paneer please");
+  await click(p,"Hide suggestions");
+  await expect(button(p,"Show suggestions")).toHaveAttribute("aria-expanded","false");
+  await expect(button(p,"Mild only")).toHaveCount(0);
+  await p.screenshot({path:"../.local/p4-chat.png"});
+  await click(p,"Show suggestions");
+  await expect(button(p,"Mild only")).toBeVisible();
 });

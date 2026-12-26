@@ -46,10 +46,11 @@ export function Modal({
       onKeyDown={(e) => {
         if (e.key !== "Tab") return;
         const nodes = e.currentTarget.querySelectorAll<HTMLElement>(
-          "button:enabled,input:enabled,select:enabled",
+          "button:enabled,input:enabled,select:enabled,summary",
         );
-        const first = nodes[0],
-          last = nodes[nodes.length - 1];
+        const visible = Array.from(nodes).filter(n => n.getClientRects().length);
+        const first = visible[0],
+          last = visible[visible.length - 1];
         if (e.shiftKey && e.target === first) {
           e.preventDefault();
           last.focus();
@@ -77,6 +78,12 @@ export function Modal({
     </dialog>
   );
 }
+export function dietLabel(diet: string) {
+  if (diet === "nonveg") return "Non-vegetarian";
+  if (diet === "veg") return "Vegetarian";
+  return diet.charAt(0).toUpperCase() + diet.slice(1);
+}
+
 export function Fields({ profile }: { profile?: Profile }) {
   const [city, setCity] = useState(profile?.city || "Pune");
   const [custom, setCustom] = useState(false);
@@ -97,7 +104,7 @@ export function Fields({ profile }: { profile?: Profile }) {
               "Hyderabad",
               "Mumbai",
             ].map((x) => (
-              <option key={x} value={x}>{x === "nonveg" ? "Non-vegetarian" : x === "veg" ? "Vegetarian" : x}</option>
+              <option key={x}>{x}</option>
             ))}
           </select>
         </label>
@@ -105,7 +112,7 @@ export function Fields({ profile }: { profile?: Profile }) {
           Diet
           <select name="diet" defaultValue={profile?.diet || "veg"}>
             {["veg", "jain", "eggetarian", "nonveg"].map((x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>{dietLabel(x)}</option>
             ))}
           </select>
         </label>
@@ -189,6 +196,8 @@ export function rules(p: Profile) {
   return Object.entries(p.constraints)
     .filter(([, v]) => v != null && v !== false && String(v) !== "")
     .map(([k, v]) => {
+      if (k.endsWith("_paise") && Number(v) % 100 === 99)
+        return (k === "budget_paise" ? "Under " : "Each under ") + money((Number(v) + 1) / 100);
       if (k.endsWith("_paise"))
         return (
           (k === "budget_paise" ? "Order ≤ " : "Each ≤ ") +
@@ -205,7 +214,7 @@ export function rules(p: Profile) {
 }
 const photo = ["Kadai Paneer", "Chole Bhature", "Dal Makhani", "Jeera Rice"];
 export function priority(d: Dish) {
-  const n = photo.indexOf(d.name);
+  const n = photo.indexOf(d.name.split(" (")[0]);
   return n < 0 ? 4 : n;
 }
 export function Cards({
@@ -236,7 +245,7 @@ export function Cards({
               <button
                 aria-label={"Add " + qty + " × " + d.name + " " + d.dish_id}
                 aria-disabled={busy}
-                onClick={() => add(d)}
+                onClick={() => { if (!busy) add(d); }}
               >
                 <Plus />
               </button>
@@ -250,7 +259,7 @@ export function Cards({
             </div>
             <p>
               {d.restaurant_name && d.restaurant_name + " · "}
-              {d.veg_type === "veg" ? "Vegetarian" : d.veg_type === "egg" ? "Egg" : "Non-vegetarian"} · {d.eta_minutes} min
+              {dietLabel(d.veg_type)} · {d.eta_minutes} min
             </p>
             <p>
               Spice {d.spice_level}/5 ·{" "}

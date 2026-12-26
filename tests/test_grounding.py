@@ -426,7 +426,9 @@ def test_history_read_is_private_and_rechecks_rules(web, engine):
     assert not payloads(events, "recommendations")[0]["dishes"]
     assert not client.get("/api/cart").json()["items"]
     receipt = client.get("/api/orders").json()[0]
+    assert receipt["restaurant_name"] and receipt["status"] == "PLACED"
     client.post("/api/orders/" + receipt["order_id"] + "/cancel", headers=headers, json={}).raise_for_status()
+    assert client.get("/api/orders").json()[0]["status"] == "CANCELLED"
     _, events = turn(client, headers, "g", text="My usual")
     assert not payloads(events, "tool_started")
     assert "non-cancelled" in payloads(events, "text_delta")[0]["text"]

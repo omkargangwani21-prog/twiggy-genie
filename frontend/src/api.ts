@@ -21,6 +21,9 @@ export type Dish = {
   quantity?: number;
 };
 export type Restaurant = {
+  rating: number;
+  eta_minutes: number;
+  is_open: boolean;
   restaurant_id: string;
   name: string;
   cuisine: string;
@@ -54,6 +57,8 @@ export type Quote = {
   high_value_confirmation_id?: string;
 };
 export type Order = {
+  restaurant_name: string | null;
+  status: string;
   order_id: string;
   total: number;
   placed_at: string;

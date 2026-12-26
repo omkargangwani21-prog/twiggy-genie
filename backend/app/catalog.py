@@ -107,25 +107,30 @@ def search_catalog(connection, profile, address, args: Search) -> RestaurantPage
     venues = list(connection.execute(venue_query).mappings())
     venues_by_id = {venue["id"]: venue for venue in venues}
     travel = {venue["id"]: travel_minutes(venue, address) for venue in venues}
+    # Reduce rows transferred. Eligibility below still applies all live restrictions.
+    allowed = ALLOWED_DIETS[profile["diet"]]
     dish_query = select(dishes).where(dishes.c.restaurant_id.in_(venues_by_id))
-    if args.veg_only:
-        dish_query = dish_query.where(dishes.c.veg_type == "veg")
-    max_price = to_paise(args.max_price)
+    if args.veg_only or profile["diet"] != "nonveg":
+        dish_query = dish_query.where(dishes.c.veg_type.in_(["veg"] if args.veg_only else allowed))
+    if profile["diet"] == "jain":
+        dish_query = dish_query.where(dishes.c.jain_friendly.is_(True))
+    max_price = minimum(to_paise(args.max_price), profile["budget_paise"], profile["rules"].unit_max_paise)
+    if max_price is not None:
+        dish_query = dish_query.where(dishes.c.price_paise <= max_price)
+    eta_limit = minimum(args.max_eta_minutes, profile["rules"].max_eta_minutes)
     matches = defaultdict(list)
     query = (args.query or "").strip().casefold()
     for dish in connection.execute(dish_query).mappings():
         venue = venues_by_id[dish["restaurant_id"]]
         eta = dish["prep_minutes"] + travel[venue["id"]]
-        terms = {value.casefold() for value in (venue["id"], venue["name"], dish["id"], dish["name"])}
-        if query and not any(query in term for term in terms):
+        match_priority = 0
+        if query:
+            terms = {value.casefold() for value in (venue["id"], venue["name"], dish["id"], dish["name"])}
+            if not any(query in term for term in terms):
+                continue
+            match_priority = int(query not in terms)
+        if eligibility(dish, venue, profile) or not within_budget(eta, eta_limit):
             continue
-        if eligibility(dish, venue, profile) or not within_budget(dish["price_paise"], profile["budget_paise"]):
-            continue
-        if not within_budget(dish["price_paise"], max_price) or not within_budget(
-            eta, minimum(args.max_eta_minutes, profile["rules"].max_eta_minutes),
-        ):
-            continue
-        match_priority = 0 if not query or query in terms else 1
         matches[venue["id"]].append((match_priority, eta, dish["price_paise"], dish["id"]))
     ranked = []
     for venue in venues:
