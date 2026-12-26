@@ -1,5 +1,21 @@
 # Twiggy Genie
 
+## Release evidence · 402bf6a
+
+Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. The earlier successful Claude preview is separate from the automated TypeScript checkout.
+
+The hosted application runs the code from `402bf6a`. Open the kitchen, set your city and dietary preferences, and try a dish plus a budget. Review the item, quantity and total before approving. Orders are simulated. To use another assistant, open Preferences → Connect an MCP assistant and follow [the connection guide](EXTERNAL_MCP.md).
+
+| Capability | Evidence | Limit |
+|---|---|---|
+| Accounts, commerce and policy | 224 SQLite and 224 isolated TLS PostgreSQL tests | Same tests across two engines |
+| External assistants | 28 local scenarios, 18 hosted, 4 gateway tests | Judge timeout and redirect policy unknown |
+| Qwen and evaluation | 34/40 official sample, 19/20 new transfer, 50/52 regression replay | The initial 52-case attempt passed 32/52. [Evaluation details](EVALUATION.md) |
+| Live progress, preferences and tracking | Chrome release suite 11/11, two themes at five widths | Voice recognition varies by device |
+| Group suggestions | Separate guest and host, host controls checkout | No shared checkout authority |
+
+AI assistance was used for implementation, tests, review and documentation. Nebius interprets live chat text. Application code controls catalogue facts, restrictions, approval and placement. Browser test fixtures never count as model accuracy. Setup uses the supplied dataset separately. Keep keys and reports outside Git.
+
 ## Hosted verification · 27 December 2026
 
 On `0a3969a`, the hosted mobile Qwen conversation changed a quantity, required explicit ₹456 approval and returned exactly one receipt. The same order and its tracking updates were available after reload. Five hosted Chrome scenarios passed, including two-account group checkout, ingredient discovery, mild recommendations and personal token revocation. A separate keyboard check found a focus issue on closing Preferences.

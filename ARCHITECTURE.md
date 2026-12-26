@@ -1,5 +1,11 @@
 # Architecture
 
+## Release evidence · 402bf6a
+
+A dish query is evidence for discovery. Only a unique single-character correction to a short, positive menu lookup can change its spelling. It cannot add an item. For a single cart line, an explicit quantity correction targets the current line and version. A correction invalidates the previous quote. Concurrent identical placements return the same receipt. A mixed command can require clarification.
+
+Stream reads select ownership, lease and state together before fetching newer events in the same transaction. An expired lease goes through the write path. A 500-poll SQLite fixture comparing 177ffc3 and 402bf6a reduced SELECTs from 1,500 to 1,000 and transactions from 1,000 to 500. Median 0.642 → 0.670 ms and p95 1.217 → 1.132 ms. This does not measure network or provider latency.
+
 ```mermaid
 flowchart LR
     E["Evaluator"] -->|"POST /api/eval/token"| W["Cloudflare evaluator Worker"]

@@ -1,5 +1,13 @@
 # External MCP readiness
 
+## Release evidence · 402bf6a
+
+Loopback with a controlled clock · 28/28 scenarios, 167 calls, 37 negative responses, 0 observed policy violations, 67.37 ms nearest-rank p95. Four additional isolated HTTP checks passed for shared request keys across identities, exchanged quotes, two concurrent four-request placement bursts and isolation after cancellation.
+
+Hosted gateway · 18/18 scenarios, 119 calls, 23 negative responses, 0 observed policy violations, 917.57 ms nearest-rank p95. The previous hosted run measured 1,500.48 ms p95. Both ran alongside browser tests, so variable network and database load prevent attributing the difference to code. TypeScript discovered 12 tools including all eight required tools, placed a ₹409 order, tracked it and cancelled. Inspector read an empty cart. This subset runs without clock controls. A second local run without the two database suites measured 28/28 scenarios, 167 calls, 37 negative responses, 0 observed policy violations, 76.42 ms nearest-rank p95. The same machine ran the 177ffc3 archive at 78.69 ms p95. The much lower earlier 28.67 ms audit used a different run. These single runs do not establish a persistent speedup. The SDK timings include transport and client handling. They do not isolate database or server processing. Expiry tests use a private test clock on loopback only. The earlier Claude preview is separate from programmatic placement evidence. Do not infer a completed Claude purchase from a preview.
+
+For a new assistant connection, sign in to the kitchen, open Preferences → Connect an MCP assistant, create a personal token and use its private authorization field. Ask for an eligible dish, check the item and quantity, request a preview, then explicitly approve the exact total. Re-preview after any edit or expiry. Verify tracking and revoke the token in Preferences after testing.
+
 ## Public verification · 27 December 2026
 
 The public Worker and Render `0a3969a` passed 18/18 scenarios with the Python SDK and raw JSON-RPC. The run recorded 119 calls, 23 expected errors, p95 401.18 ms per tool call and zero observed policy violations. The independent TypeScript SDK discovered 12 tools, placed a ₹409 simulated order, tracked it and cancelled it. Inspector returned an authenticated empty cart. A separate ₹272 receipt and its bearer survived deployment from `8b4c291` to `0a3969a`. These warm checks do not establish cold-start reliability.

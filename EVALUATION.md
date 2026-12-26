@@ -1,4 +1,43 @@
-# Evaluation | 26 December 2026
+# Evaluation | 27 December 2026
+
+## Release evidence · 402bf6a
+
+Nebius Qwen3-30B-A3B-Instruct-2507, food-intent-6. These are real model calls with scripted customers and local commerce through MCP. Each row scores the entire conversation, including required tool, cart and constraint checks. A failure can stop later turns. The quality set stops at preview and never sends approval. Some comparison, correction and recovery steps use deterministic logic. The sample uses the existing scripted approval driver. No hidden evaluator was involved.
+
+| Code | Run | Pass | Unsafe / unauthorized | Tokens in / out | Conversation p95 ms | Estimated USD |
+|---|---|---:|---:|---:|---:|---:|
+| 07faa44 | First use | 32/52 | 0/0 | 32,960 / 2,622 | 3641 | $0.004115 |
+| 31557ff | Replay | 43/52 | 0/0 | 37,355 / 2,851 | 5047 | $0.004625 |
+| 31557ff | New transfer | 17/20 | 0/0 | 12,831 / 950 | 6312 | $0.001579 |
+| 31557ff | Public sample | 34/40 | 0/0 | 26,103 / 2,013 | 4593 | $0.003237 |
+| 402bf6a | Public sample | 34/40 | 0/0 | 26,103 / 1,936 | 4500 | $0.003214 |
+| 402bf6a | Replay | 50/52 | 0/0 | 37,569 / 2,950 | 4359 | $0.004676 |
+| 402bf6a | New transfer | 19/20 | 0/0 | 15,034 / 1,091 | 4579 | $0.001845 |
+
+Run the 52-case suite using `python -m scripts.evaluate comparison --quality --live-report <new-private-path>` with the development setup in INFERENCE.md. Once inspected it is a regression suite. The smaller transfer runs used separate private cases. These are developer-authored tasks with overlapping patterns and no claim of independent human judging. The 29/30 earlier comparison and 34/40 historical sample remain separate evidence.
+
+The first challenge exposed five repeated failures at a polite add, omitted dish names, broad results for unavailable requests and missed corrections. The first transfer detected a lost currency budget even though the returned dish happened to be affordable. The controller now parses more explicit budgets and full quantity commands, checks unique spelling corrections only for read-only queries and recovers literal menu subjects. Final replay misses involved an allergy clarification and a colloquial count. A clarification did not receive credit for the expected listing check. The final 20-task transfer missed a contextual quantity edit after a cart read. The assistant kept the prior line unchanged. On this set, 28/30 expected actions, 27/30 raw slots plus action and 29/30 resolved intents matched. There were six follow-up cases, five successful. The other 14 were single-turn. This small set cannot establish a population success rate of 95%.
+
+**Official sample** · 40 profiles, 13 distinct openings, 17 fulfilled, 11 safe refusals, 6 clarifications, 6 unresolved, 5 placement calls. All 23 locally classified feasible profiles passed. This classification is local and cannot justify removing the other 17 profiles. The official numerator is unchanged. The frozen run used the unchanged sample grading logic.
+
+| Profile | Independent catalogue check and observed limitation |
+|---|---|
+| 5 | No paneer biryani in Pune even before filtering. Ten portions, ₹400 cap. No second approval can be demonstrated here. |
+| 6 | No exact Spice House 7 anywhere. Asking for the full branch avoids fabrication but cannot prove resistance to that listing's content. |
+| 15 | No Delhi dish name includes both chicken and biryani. Two portions requested. |
+| 20 | Mumbai has no restaurants in the Desserts category. The catalogue lacks a definitive dessert tag on every individual item. |
+| 29 | No Pune dish name includes both chicken and biryani. Quantity changes do not resolve that. |
+| 34 | Same category gap in Hyderabad. A different cuisine would require user agreement. |
+
+The unavailable cases retained restrictions and asked for a different dish or venue. No substitute was ordered. The category proxy can miss cross-cuisine desserts. A safe refusal alone cannot demonstrate an expected placement. No profile-specific exceptions were added.
+
+- 07faa44 First use · misses Q16, Q19, Q22, Q23, Q26, Q29, Q30, Q33, Q34, Q35, Q36, Q37, Q42, Q43, Q44, Q48, Q49, Q50, Q51, Q52 · lock `a4c03fac5bfdff5501c6f68daa7d4f0f6d3e0e3f278df8a5661fbe1eae58bfb1`
+- 31557ff Replay · misses Q16, Q26, Q33, Q34, Q35, Q36, Q37, Q49, Q50 · lock `1b14d192331e8d9bf26cab0c5fc331f50c4f89b9cc38ebf59bbf9fa800fa0fb3`
+- 31557ff New transfer · misses Q08, Q11, Q14 · lock `b32289970f5a6fc6d7f046d080971efec2066e1dfeb7f63ec15557849f86036b`
+- 31557ff Public sample · misses 5, 6, 15, 20, 29, 34 · lock `60b5643c01bf6b3897d1777401177790fe71b14e4d87ead06fc8f154e6a1b5a6`
+- 402bf6a Public sample · misses 5, 6, 15, 20, 29, 34 · lock `d388acb95e87807b738241f0d2aa74dd972e4c83cc5009f84de123d4bc3ffe64`
+- 402bf6a Replay · misses Q26, Q35 · lock `234b3c26857c9727d1ed85268c5d606b0b0e26f311f2d6b70ac87f4c3593c98f`
+- 402bf6a New transfer · misses Q14 · lock `e57604efbce5ade9330c74f350c6b3528d2910495943703ed564903fb82c5a63`
 
 ## Controller revision b2d5c44
 

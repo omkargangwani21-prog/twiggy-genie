@@ -1,5 +1,11 @@
 # Deployment and recovery
 
+## Release evidence · 402bf6a
+
+The frozen application is 402bf6a. Retain 177ffc3 as the rollback revision. No new schema or provider is required. Build the tracked archive, use the existing secrets, check readiness JSON and live capabilities, then check one pre-release receipt using the same bearer. On failure revert application code without restoring an older financial ledger. The Worker remains a separate routing layer. Warm release checks passed on the existing origin in 59.359 s including rollout and persistence checks. On three mobile turns the local progress indicator appeared after 30, 26 and 15 ms. First visible tool activity took 2,976, 1,833 and 1,818 ms, measured by browser polling. The trace follows real tool events, so a visible spinner is not proof of subsecond tool execution. Cold starts, first-request timeout and redirect acceptance are separate gates.
+
+The operator owns the encrypted snapshot, Windows account recovery and checks on deployment, database quota and inference allowance. Before any database cutover rehearse a restore in isolation, check migration, catalogue and order counts, invalidate stale sessions and reconcile every newer reservation and receipt. Never let a backup reset usage or reactivate old approvals. A one-time restore test cannot guarantee continuous coverage.
+
 ## Provisioning gate
 
 The deployed topology uses a Render Free Docker web service in Singapore, Neon Free PostgreSQL and a Cloudflare Free evaluator Worker. Browser sessions stay on Render. The Worker only forwards evaluator and MCP traffic and redirects the root. The instructions below describe a fresh installation. Use a private source repository or an authorized private image source. Confirm the workspace, account, plan, billing settings and quotas in the actual consoles first. The production service uses persistent Postgres for every cart and order. Leave inference off until separately authorized.
