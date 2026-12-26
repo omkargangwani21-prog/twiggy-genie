@@ -643,6 +643,7 @@ function Kitchen({
         <button
           className="pill"
           key={t}
+          disabled={busy}
           onClick={() =>
             t === "Stop checkout"
               ? run(() => send("", { type: "stop" }))

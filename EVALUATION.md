@@ -1,6 +1,20 @@
-# Evaluation | 25 December 2026
+# Evaluation | 26 December 2026
 
-## Locked release check
+## Additional live checks · 26 December
+
+Separate, developer-authored local Qwen checks used the official catalogue, real inference with `food-intent-6`, in-process MCP and scripted customer selections and approvals. Each purchase required an exact cart, no earlier order, the applicable approval stages and one matching receipt. Non-purchase cases required clarification or an explicit negative lookup. No unauthorized placement or critical violation was observed. These small sets have different case mixes and controller versions.
+
+| Set | Passed | Receipts | Model calls | Tools | Input / output | Mean / p95 seconds | Estimated USD |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fresh checkout on `3bd6c54` | 12/14 | 10 | 40 | 73 | 21,211 / 1,628 | 3.775 / 6.328 | 0.002626 |
+| Fresh transfer after availability fix | 11/12 | 5 | 24 | 39 | 12,669 / 991 | 2.830 / 6.157 | 0.001573 |
+| Branch and listing recovery on `c186247` | 6/6 | 0 | 6 | 12 | 3,053 / 168 | 1.482 / 1.859 | 0.000358 |
+
+The first set included a ₹4,116 two-stage order and two correct clarifications. Two eligibility questions produced a preview intent. The controller blocked that action but did not search. Both passed on replay after grounding availability questions as read-only. Transfer passed four restriction checks and two ambiguous selections. One positive menu lookup was incorrectly treated as an allergen exclusion. The corrected replay passed. An exact positive menu name can disambiguate a predicted ingredient tag. Existing exclusions, saved allergies and unknown allergy warnings remain in force. Replays are excluded from all fresh scores.
+
+In the last set, three ambiguous branch names required an explicit choice before showing results. Three unavailable listings required a separate request to search elsewhere. Two had matching alternatives and one city had none. Each two-turn journey used one model call and one deterministic follow-up or clarification. All carts and order histories stayed empty. These are discovery checks only.
+
+## Locked release check · 25 December
 
 On `936e733`, the local Nebius Qwen application passed **34/40 public profiles** across **13 distinct opening messages**. The earlier result on `98b4e9b` was also 34/40. Neither measures hidden evaluator performance. The same six failures remain. Profile 6 produced a restaurant clarification and failed the requested task. An empty candidate set alone cannot establish why a request failed.
 

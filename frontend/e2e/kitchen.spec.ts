@@ -77,6 +77,7 @@ test("responsive kitchen, keyboard, loading, recovery, history and cancellation"
   );
   await click(p, /Add .*D1003/);
   await expect(p.locator(".progress")).toBeVisible();
+  await expect(button(p, "Jeera Rice")).toBeDisabled();
   release!();
   await expect(button(p, "Bag · 1")).toBeVisible();
   await expect(p.getByLabel("Search dishes")).toBeFocused();
