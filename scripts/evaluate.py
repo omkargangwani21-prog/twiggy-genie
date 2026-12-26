@@ -357,9 +357,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", choices=["journeys", "journey_holdout", "screen", "official", "blind", "comparison", "holdout", "transfer", "validation"])
     parser.add_argument("--live-report", type=Path)
+    parser.add_argument("--quality", action="store_true", help="Use the independent quality holdout")
     parser.add_argument("--extended", action="store_true", help="Use the 30-case comparison set")
     parser.add_argument("--official-lock", help="Reviewed model, cases and source digest")
     args = parser.parse_args()
+    if args.quality and (args.extended or args.suite != "comparison"):
+        parser.error("--quality requires comparison without --extended")
     if args.extended and args.suite != "comparison":
         parser.error("--extended requires comparison")
     venues, menu, official = load_dataset(Path(os.environ["TWIGGY_DATASET"]))
@@ -368,7 +371,9 @@ def main():
         from scripts.journeys import cases as journeys, holdout
         cases = (journeys if args.suite == "journeys" else holdout)(venues, menu)
     if args.suite == "comparison":
-        if args.extended:
+        if args.quality:
+            from scripts.quality_holdout import cases as comparison
+        elif args.extended:
             from scripts.final_cases import cases as comparison
         else:
             from scripts.comparison import cases as comparison

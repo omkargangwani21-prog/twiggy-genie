@@ -742,3 +742,13 @@ article b.end { white-space: nowrap; }
   letter-spacing: normal;
 }
 .auth small:not(:first-child)::before, .auth small:empty { display: none; }
+
+.hero .guide { max-width: 49ch; font-size: .92rem; line-height: 1.4; margin: 0 0 12px; }
+.food .advantage {
+  position: absolute; inset: 8px auto auto 8px; padding: 4px 8px;
+  background: #163e30; color: white; border-radius: 8px; font-size: .72rem; font-weight: 650;
+}
+@media (max-width: 480px) {
+  .hero .guide { font-size: .8rem; margin-bottom: 8px; }
+  .food .advantage { max-width: calc(100% - 62px); line-height: 1.2; }
+}

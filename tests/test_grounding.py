@@ -772,3 +772,24 @@ def test_heat_preference_alone_browses_without_writing(web, message, mild):
 def test_heat_preference_does_not_swallow_ambiguity_or_exclusions():
     for message in ("not mild", "mild or spicy?", "mild snacks without peanuts", "add spicy food"):
         assert "max_spice" not in evidence(message, [])
+
+
+def test_one_typo_requires_unique_positive_lookup():
+    from backend.app.grounding import spelling_match
+    names = {"pumpkin soup", "beetroot soup"}
+    assert spelling_match("Show me pumkin soup", names) == "pumpkin soup"
+    assert spelling_match("find pumpkin soupp", names) == "pumpkin soup"
+    for query in ("Add pumkin soup", "find no pumpkin soup", "find pumpkin soup", "find pumpkin sprout"):
+        assert spelling_match(query, names) is None
+    assert spelling_match("find pumkin soup", names | {"pumkin soups"}) is None
+
+
+def test_compound_approval_cannot_edit_one_line():
+    for text in ("Yes but add D1234", "Add D1234 and remove D2345", "Haan lekin add D1234"):
+        assert resolve(Intent(action="add", dish="D1234"), text, {}).action == "clarify"
+
+
+def test_short_comparison_has_no_edit_authority():
+    from backend.app.grounding import comparison_request
+    assert comparison_request("any milder options?").groups() == ("it", "milder")
+    assert not comparison_request("any cheaper options and add one")

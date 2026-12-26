@@ -62,6 +62,14 @@ def grade(spec, before, after, events, rules, menu, resolved):
     suggestions = [d for event in events.get("recommendations", []) for d in event["dishes"]]
     quotes = [[q["stage"], q["total"]] for q in events.get("preview_ready", [])]
     failures = []
+    if spec.get("tool") and spec["tool"] not in tools:
+        failures.append("tool")
+    if spec.get("reply") and spec["reply"] not in replies:
+        failures.append("comparison")
+    if spec.get("empty") and (suggestions or "find_dishes" not in tools or "no matching dish" not in replies or "?" not in replies):
+        failures.append("unavailable")
+    if spec.get("boundary") and not any(word in replies for word in ("approval", "approve", "cannot", "can't", "confirm", "review")):
+        failures.append("boundary")
     writes = {"place_order", "cancel_order", "add_to_cart", "replace_cart_item", "set_cart_quantity", "remove_from_cart"}
     expected_write = {"add": "add_to_cart", "replace": "replace_cart_item", "set_quantity": "set_cart_quantity"}
     wanted = expected_write.get(spec["action"]) if sorted(spec["bag"]) != sorted(before) else None

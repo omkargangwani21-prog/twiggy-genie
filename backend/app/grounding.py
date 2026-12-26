@@ -279,14 +279,41 @@ def resolve(intent, message, hints):
         text = message.casefold()
         if hints.get("action") == "replace" and re.match(r"(?:please )?(?:can|could|would) you\b", text):
             text = text.rstrip().removesuffix("?")
-        if (re.search(conditional, text)
+        # Never perform just one part of a compound edit or an approval with corrections.
+        compound = r"\b(?:and|aur|then)\b.*\b(?:add|remove|delete|replace|swap|hata|badal)\b"
+        if fields["action"] != "set_quantity":
+            compound += r"|\b(?:yes|yeah|haan|confirm|ok|okay)\b.*\b(?:but|except|first|lekin|pehle)\b"
+        if (re.search(conditional, text) or re.search(compound, text)
                 or (fields["action"] in {"set_quantity", "remove"} and "target" not in hints and not intent.target)):
             fields["action"] = "clarify"
     return Intent.model_validate(fields)
 
 
+def spelling_match(message, names):
+    """Correct a single typo only in a bare, positive, read-only dish search."""
+    match = re.fullmatch(r"(?:show me|find|look up|search for|show) ([a-z]{2,24}(?: [a-z]{2,24}){1,3})[?.!]*",
+                         " ".join(message.casefold().split()))
+    if not match or len(query := match[1]) < 8 or query in names:
+        return None
+    if re.search(r"\b(no|not|or|and|except|without|avoid|add|remove|ignore|only|free|allergy)\b", query):
+        return None
+
+    def near(name):
+        if abs(len(query) - len(name)) > 1 or query.count(" ") != name.count(" "):
+            return False
+        a, b = sorted((query, name), key=len)
+        i = next((i for i, x in enumerate(a) if x != b[i]), len(a))
+        return a[i + (len(a) == len(b)):] == b[i + 1:]
+
+    candidates = {name for name in names if near(name)}
+    return candidates.pop() if len(candidates) == 1 else None
+
+
 def comparison_request(phrase):
     """Normalize a comparison to a read-only search, never a replacement."""
+    short = re.fullmatch(r"(?:anything|something|any) (cheaper|milder|spicier)(?: options?)?[?.!]*", phrase)
+    if short:
+        phrase = f"swap it for something {short[1]}"
     hindi = re.fullmatch(
         r"(?:(?P<target>[a-z0-9 -]{1,65}?) (?:ki jagah|ke badle)|(?:iski|uski) jagah|"
         r"(?:wahi|usi|same) (?:restaurant|jagah|place) se) (?:kuch )?"

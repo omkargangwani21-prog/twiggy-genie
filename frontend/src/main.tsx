@@ -771,6 +771,7 @@ function Kitchen({
                 <h1>
                   Hungry, <em>friend?</em>
                 </h1>
+                <p className="guide">Tell me a dish and budget. I’ll filter by your preferences and ask before ordering.</p>
                 {bar}
                 {shortcuts}
               </div>

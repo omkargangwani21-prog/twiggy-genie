@@ -13,7 +13,7 @@ from backend.app.agent_mcp import agent_mcp, call_agent_tool
 from backend.app.browser import session_by_digest
 from backend.app.constraints import Intent, NUMBER_WORDS, QUANTITY_PATTERN, contains_phrase, intent_rules, stop_requested
 from backend.app.contract import Failure
-from backend.app.grounding import COUNT, comparison_request, count, evidence, menu_evidence, menu_request, resolve, venue_reference, partial_venue
+from backend.app.grounding import COUNT, spelling_match, comparison_request, count, evidence, menu_evidence, menu_request, resolve, venue_reference, partial_venue
 from backend.app.inference import InferenceUnavailable
 from backend.app.turns import frequent_dish, usual_line, last_order_lines, add_event, context_for_turn, end_turn, save_intent_rules, save_shown, store_pending
 
@@ -387,6 +387,14 @@ class AgentWorker:
             intent = Intent(action="clarify")
         else:
             raise InferenceUnavailable("Try looking up a dish by catalogue ID or use the menu to browse by name.")
+        if self.inference.enabled and not job.request.quick_command:
+            # Only free-form discovery can use a spelling correction. Preserve model constraints.
+            if intent.action in {"search", "clarify"} and hints.get("action") not in {"add", "replace", "remove"}:
+                corrected = spelling_match(message, self.menu_terms.names)
+                if corrected:
+                    hints = {**hints, "dish": corrected, "action": "search", "target": None}
+                    message = corrected
+                    await self.say(job, f"Searching for {corrected}. Your cart is unchanged.")
         intent = resolve(intent, message, hints)
         if restaurant_id:
             # Ignore freeform descriptions and venue words invented as menu slots.
@@ -541,6 +549,10 @@ class AgentWorker:
             elif suggestions.extra_eta_minutes is not None:
                 factor = f" The closest match needs {suggestions.extra_eta_minutes} more estimated minutes."
             reason = "No matching dish fits your current requirements." + factor
+            if not factor:
+                scope = "at that restaurant" if restaurant_id else "in your city"
+                reason += (f" I checked {quantity} portion{'s' if quantity != 1 else ''} {scope} "
+                           "with your filters. I haven't changed your cart or relaxed a restriction.")
             if preference and "exclude_name" in preference:
                 await self.say(job, "No other dish fits this comparison and your current restrictions. Your cart is unchanged.")
                 return None
@@ -571,8 +583,16 @@ class AgentWorker:
             await self.say(job, f"Added {quantity} × {dishes[0].name}. Your cart total is ₹{added.total:,.2f}.")
             return None
         first = dishes[0]
+        comparison = ""
+        if len(dishes) > 1:
+            fastest = min(dishes, key=lambda item: item.eta_minutes)
+            cheapest = min(dishes, key=lambda item: item.total)
+            if fastest.eta_minutes < cheapest.eta_minutes and fastest.total > cheapest.total:
+                comparison = (f" Among these, {fastest.name} at {fastest.restaurant_name} saves about "
+                              f"{cheapest.eta_minutes - fastest.eta_minutes} min for ₹{fastest.total - cheapest.total:,.2f} "
+                              f"more than {cheapest.name} at {cheapest.restaurant_name}.")
         await self.say(job, f"{first.name} at {first.restaurant_name} comes to ₹{first.total:,.2f} "
-                            f"for {first.quantity}, with an estimated {first.eta_minutes} minute delivery.")
+                            f"for {first.quantity}, with an estimated {first.eta_minutes} minute delivery." + comparison)
         return None
 
     async def preview(self, job, client, version=None):

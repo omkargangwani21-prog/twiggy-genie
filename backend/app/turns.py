@@ -178,22 +178,27 @@ def record_interruption(connection, turn_id):
 
 
 def get_turn_events(engine, owner, turn_id, after, now):
-    with transaction(engine) as connection:
-        found = connection.execute(select(turns).join(
+    # Read state before events so a concurrently committed final event cannot be skipped.
+    def read(connection):
+        state = connection.execute(select(turns.c.state, turns.c.lease_until).join(
             conversations, conversations.c.id == turns.c.conversation_id,
-        ).where(turns.c.id == turn_id, conversations.c.user_id == owner)).mappings().one_or_none()
-    if found is None:
-        raise HTTPException(404, "Turn not found.")
-    if found["state"] == "running" and found["lease_until"] <= now:
-        with transaction(engine, write=True) as connection:
-            record_interruption(connection, turn_id)
-    with transaction(engine) as connection:
-        # Read state before events so a concurrently committed final event cannot be skipped.
-        state = connection.scalar(select(turns.c.state).where(turns.c.id == turn_id))
+        ).where(turns.c.id == turn_id, conversations.c.user_id == owner)).one_or_none()
+        if state is None:
+            raise HTTPException(404, "Turn not found.")
+        if state.state == "running" and state.lease_until <= now:
+            return None
         events = connection.execute(select(turn_events).where(
             turn_events.c.turn_id == turn_id, turn_events.c.sequence > after,
         ).order_by(turn_events.c.sequence)).mappings().all()
-    return state, events
+        return state.state, events
+
+    with transaction(engine) as connection:
+        result = read(connection)
+    if result is not None:
+        return result
+    with transaction(engine, write=True) as connection:
+        record_interruption(connection, turn_id)
+        return read(connection)
 
 
 def last_order_lines(engine, owner):
