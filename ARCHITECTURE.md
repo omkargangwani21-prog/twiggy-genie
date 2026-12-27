@@ -1,5 +1,12 @@
 # Architecture
 
+## Production deployment
+
+Azure Container Apps is the primary deployment, configured with one minimum replica. Render remains the manual backup. Both use the same Neon PostgreSQL database and Nebius inference ledger.
+
+The existing Cloudflare evaluator Worker currently routes to Render. Direct Azure MCP access is available. Automatic failover is not implemented.
+
+
 ## Release evidence · 4d54523
 
 A single displayed option and a single cart line can refer to the same dish. For retrospective counts the controller compares the dish IDs and checks the live line again before sending a versioned edit. It asks for clarification when the references conflict. After a failed lookup, an explicit request for other dishes can consume the session-bound offer. It preserves dietary exclusions and never places an order.

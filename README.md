@@ -2,13 +2,33 @@
 
 Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
 
-The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
+## Live deployments
+
+| Deployment | URL | Role |
+|---|---|---|
+| Azure Container Apps | [Open application](https://tg-lab-166e.politestone-cc58e34e.indonesiacentral.azurecontainerapps.io/) | Primary |
+| Render | [Open backup](https://twiggy-genie-ua67.onrender.com/) | Backup |
+| Cloudflare Worker | [Evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) | Currently routes to Render |
+
+Both deployments share the production Neon PostgreSQL database and Nebius inference ledger. Azure maintains a minimum of one replica to reduce cold-start risk. Render remains available as a manual fallback.
+
+For direct external MCP access, use the Azure origin with `POST /api/eval/token` and `/mcp`.
+
+### Azure deployment verification
+
+- 18/18 external MCP scenarios passed.
+- 119 tool calls and 23 expected policy rejections.
+- Zero observed policy violations.
+- P95 tool latency: 471.62 ms.
+- Mean tool latency: 337.40 ms.
+- Health and readiness endpoints returned HTTP 200.
+- Live inference availability confirmed; full Azure browser conversation testing remains pending.
 
 [Test login](#judge-access-and-test-login) · [Local setup](#run-locally) · [Connect MCP](#connect-an-mcp-client) · [Evaluation](#m6-evaluation-results) · [Architecture](ARCHITECTURE.md) · [AI usage log](#ai-usage-log)
 
 ## Judge access and test login
 
-Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a unique address such as `review-<unique-suffix>@example.test` (replace the placeholder) with a password of 8–128 characters and no leading or trailing spaces. Sign out and sign back in with that same email and password to check persistence. Each test account has its own simulated cart and order history. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
+Open the [hosted kitchen](https://tg-lab-166e.politestone-cc58e34e.indonesiacentral.azurecontainerapps.io/) in a private browsing window and choose **Create an account**. Use a unique address such as `review-<unique-suffix>@example.test` (replace the placeholder) with a password of 8–128 characters and no leading or trailing spaces. Sign out and sign back in with that same email and password to check persistence. Each test account has its own simulated cart and order history. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
 
 To use another assistant with your own profile, open **Preferences → Connect an MCP assistant** and follow [the connection guide](EXTERNAL_MCP.md). A fresh evaluator token belongs to a separate test identity.
 
@@ -87,7 +107,7 @@ $twiggyEval = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/eva
   -ContentType 'application/json' -Body '{"diet":"veg","allergens":[],"city":"Pune","budget":2500}'
 ```
 
-Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` with `Authorization: Bearer <token>`. For a hosted rehearsal, use `https://twiggy-genie-ua67.onrender.com` for both token issuance and `/mcp`. Keep your bearer private. For Inspector, add this header in its connection settings. Clients must support custom bearer headers.
+Configure your client for **Streamable HTTP** at `http://127.0.0.1:8000/mcp` with `Authorization: Bearer <token>`. For a hosted rehearsal, use `https://tg-lab-166e.politestone-cc58e34e.indonesiacentral.azurecontainerapps.io` for both token issuance and `/mcp`. Keep your bearer private. For Inspector, add this header in its connection settings. Clients must support custom bearer headers.
 
 | Operation | MCP tools |
 |---|---|
