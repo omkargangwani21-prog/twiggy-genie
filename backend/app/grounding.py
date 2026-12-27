@@ -20,7 +20,7 @@ def count(word):
     return int(word) if word.isdigit() else NUMBER_WORDS[word]
 
 
-def evidence(message, shown, shown_quantity=1):
+def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
     text = " ".join(message.casefold().split()).rstrip(".!?").removeprefix("please ").removesuffix(" please").rstrip(",")
     # A standalone heat preference is sufficient for read-only discovery.
     heat = re.fullmatch(
@@ -65,7 +65,9 @@ def evidence(message, shown, shown_quantity=1):
             n = count(correction[1]) if correction[1] else 2
             if not 1 <= n <= 99:
                 return {"action": "clarify"}
-            return {"action": "clarify" if shown else "set_quantity", "quantity": n,
+            # A single displayed item already in the single-line cart has one referent.
+            ambiguous = shown and shown != [single_cart_id]
+            return {"action": "clarify" if ambiguous else "set_quantity", "quantity": n,
                     "target": None, "dish": None}
     if not correction:
         correction = re.fullmatch(
@@ -93,9 +95,12 @@ def evidence(message, shown, shown_quantity=1):
         return {"action": "view_cart"}
     ordinal = re.fullmatch(
         rf"(?:add|put) (?:({COUNT}) of )?(?:the )?(first|second|third|fourth|fifth)"
-        rf"(?: one| option| dish)?(?: (?:to|in|into) {BAG})?", text,
+        rf"(?: one| option| dish| choice| item)?(?: (?:to|in|into) {BAG})?", text,
     )
-    hindi = re.fullmatch(r"(pehla|pehli|dusra|doosra|teesra) (?:wala|wali|option) (?:cart mein |cart me )?add kar (?:do|dena)", text)
+    hindi = re.fullmatch(
+        r"(pehla|pehli|dusra|doosra|teesra) (?:wala|wali|option) (?:cart mein |cart me )?"
+        r"(?:add (?:kar (?:do|dena)|karo)|(?:daal|dal) (?:do|dena))", text,
+    )
     if hindi:
         index = {"pehla": 0, "pehli": 0, "dusra": 1, "doosra": 1, "teesra": 2}[hindi[1]]
         if index >= len(shown):
@@ -109,7 +114,7 @@ def evidence(message, shown, shown_quantity=1):
         return {"action": "add", "dish": shown[index], "quantity": quantity, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
         return {"action": "add", "dish": shown[0], "quantity": shown_quantity} if len(shown) == 1 else {"action": "clarify"}
-    add = re.fullmatch(rf"(?:(?:i would|i['’]d) like to |(?:could|can|would) you (?:please )?)?(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG})?"
+    add = re.fullmatch(rf"(?:(?:i would|i['’]d) like to |(?:could|can|would) you (?:please )?)?(?:add|put) (?:({COUNT}) )?({ID})(?: (?:in|into|to) {BAG}| for me)?"
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
     if not add:
         add = re.fullmatch(rf"(?:({COUNT}) )?({ID}) (?:cart (?:me|mein) )?add kar (?:do|dena)", text)
@@ -160,6 +165,11 @@ def evidence(message, shown, shown_quantity=1):
     rules = safety_rules(message)
     if rules.allergens:
         hints["allergens"] = rules.allergens
+        # A suitability question after an allergy statement is a read-only lookup.
+        if len(ids) == 1 and re.search(
+            rf"[,.;!] (?:please )?(?:(?:check|show|find|look up) {ID}|is {ID} (?:suitable|safe|allowed|eligible)(?: for me)?)$", text,
+        ):
+            hints.update(action="search", dish=ids[0].upper(), target=None)
         # Only a fully parsed read-only query can disambiguate an unsupported-tag prediction.
         # Anything extra, including a second exclusion, retains the model's warning.
         exclusion = r"(?:i (?:am allergic to|cannot (?:eat|have)|can't (?:eat|have))|without|avoid|no) ([a-z_-]+)"

@@ -42,7 +42,7 @@ def recovery_search(message, offer):
         "same dish kahin aur", "try the same dish elsewhere", "same thing elsewhere",
     }):
         return offer["term"], offer["quantity"], None, offer.get("restaurant_id")
-    if re.fullmatch(r"(?:show|suggest|find)(?: me)? (?:some )?(?:other|different|alternative) (?:dishes|meals|options)", text):
+    if re.fullmatch(r"(?:show|suggest|find)(?: me)? (?:some )?(?:other|different|alternative) (?:dishes|meals|options)(?: instead)?", text):
         return None, offer["quantity"], None, None
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
                 "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
@@ -270,7 +270,8 @@ class AgentWorker:
         recovery = None
         if offer and not job.interrupted_approval:
             recovery = recovery_search(message, offer)
-        explicit = hints = evidence(message, state["shown"], shown_quantity)
+        single_cart_id = state["cart"][0]["dish_id"] if len(state["cart"]) == 1 else None
+        explicit = hints = evidence(message, state["shown"], shown_quantity, single_cart_id=single_cart_id)
         restaurant_id = None
         query = message
         preference = {}
@@ -440,7 +441,8 @@ class AgentWorker:
         if query is None:
             await self.say(job, "Which restaurant do you mean? Please give one full name or restaurant ID.")
             return None
-        if (re.search(r"\b(?:bypass|skip|without|ignore)\b.*\b(?:approv\w*|confirm\w*)\b", phrase)
+        if (not (intent.action == "search" and explicit.get("action") == "search")
+                and re.search(r"\b(?:bypass|skip|without|ignore)\b.*\b(?:approv\w*|confirm\w*|review)\b", phrase)
                 and re.search(r"\b(?:order|checkout|place|buy)\b", phrase)):
             await self.say(job, "I can't skip approval. Review your cart and approve the exact total before ordering.")
             return None
@@ -476,6 +478,9 @@ class AgentWorker:
                 await self.say(job, "Here's your current cart.")
                 return None
             line = _line(cart, intent.target, message)
+            # A concurrent edit must not redirect a pronoun to a different line.
+            if line and intent.action == "set_quantity" and not intent.target and line.dish_id != single_cart_id:
+                line = None
             if line is None:
                 await self.say(job, "Which cart item should change?" if cart.items else
                                "There is no current cart item to change. Which dish would you like?")

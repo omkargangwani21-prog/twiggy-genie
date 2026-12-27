@@ -903,3 +903,32 @@ def test_missing_cuisine_explains_scope_before_switch(web):
     options = payloads(events, "recommendations")[0]["dishes"]
     assert options and all("dairy" not in d["allergens"] for d in options)
     assert not client.get("/api/cart").json()["items"]
+
+
+@pytest.mark.parametrize("text", ["Doosra option add karo", "Dusra wala cart mein dal dena",
+                                  "Put the second item in my basket", "Add the second choice"])
+def test_ordinal_is_bound_to_the_visible_list(text):
+    assert parse(text, "view_cart", shown=["D1234", "D3456"]).dish == "D3456"
+    assert parse(text, "add", shown=["D1234"]).action == "clarify"
+    assert parse(text + "?", "add", shown=["D1234", "D3456"]).action == "clarify"
+
+
+def test_cart_and_last_option_must_refer_to_same_dish():
+    text = "I meant six of those"
+    for current in (None, "D1111"):
+        assert evidence(text, ["D2222"], single_cart_id=current)["action"] == "clarify"
+    assert evidence(text, ["D2222"], single_cart_id="D2222")["action"] == "set_quantity"
+
+
+@pytest.mark.parametrize("text", ["Peanut allergy. Is D2111 safe for me?", "I have a milk allergy, show D2111"])
+def test_allergy_followed_by_listing_check_is_read_only(text):
+    intent = parse(text, "add")
+    assert intent.action == "search" and intent.dish == "D2111"
+    assert intent.allergens
+
+
+def test_recovery_accepts_only_an_unqualified_change_of_dish():
+    from backend.app.agent import recovery_search
+    offer = {"quantity": 4}
+    assert recovery_search("Suggest different options instead", offer) == (None, 4, None, None)
+    assert recovery_search("Suggest different options instead and buy", offer) is None
