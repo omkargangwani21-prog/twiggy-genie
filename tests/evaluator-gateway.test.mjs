@@ -62,3 +62,24 @@ test("MCP forwards bearer and streams once, without cookies or retries", async (
   assert.equal(calls, 1);
   assert.equal((await handle(request("/api/orders"))).status, 404);
 });
+
+test("landing checks only readiness, strips credentials and bounds browser retries", async () => {
+  const visit = path => new Request("https://example.test/" + path, {headers: {cookie: "test", authorization: "Bearer fixture"}});
+  let calls = 0;
+  const probe = async (url, init) => {
+    calls++;
+    assert.equal(new URL(url).pathname, "/readyz");
+    assert.deepEqual(init.headers, {Accept: "application/json"});
+    return new Response("starting", {status: 502});
+  };
+  const first = await handle(visit(""), probe);
+  assert.equal(first.status, 503);
+  assert.match(await first.text(), /url=\/\?check=1"/);
+  assert.doesNotMatch(await (await handle(visit("?check=12"), probe)).text(), /http-equiv/);
+  assert.equal((await handle(visit("?check=99"), probe)).status, 404);
+  assert.equal(calls, 2);
+  const ok = await handle(visit("?check=2"), async () => Response.json({status:"ready"}));
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.get("location"), "https://twiggy-genie-ua67.onrender.com/");
+  assert.equal((await handle(visit(""), async () => new Response("HTML"))).status, 503);
+});

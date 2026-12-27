@@ -55,6 +55,19 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
         return {"action": "clarify"}
     # A complete retrospective count refers to a single cart line. Never infer a
     # particular line from the model's target or interpret a question as consent.
+    retrospective = re.fullmatch(
+        rf"(?:(?:nahi|arre)(?: yaar)?,? )?(?:total |bas )?({COUNT}) (?:karna tha|chahiye the|rakhne the)", text,
+    )
+    if retrospective:
+        n = count(retrospective[1])
+        if not single_cart_id or shown and shown != [single_cart_id] or not 1 <= n <= 99:
+            return {"action": "clarify"}
+        return {"action": "set_quantity", "quantity": n, "target": None, "dish": None}
+    switch = re.fullmatch(rf"(?:switch|swap|replace|change) (?:that|it|this) (?:to|with|for) ({ID})(?: instead)?", text)
+    if switch:
+        if not single_cart_id or shown and shown != [single_cart_id] or switch[1].upper() == single_cart_id:
+            return {"action": "clarify"}
+        return {"action": "replace", "target": None, "dish": switch[1].upper()}
     correction = re.fullmatch(CORRECTION, text)
     if not correction:
         correction = re.fullmatch(
@@ -78,7 +91,7 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
         )
     absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT})(?: chahiye,? \1)? hi (?:rakhna|rakho)", text)
     if not absolute:
-        absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT}) (?:plates?|portions?|servings?) (?:rakhna|rakho|kar do)", text)
+        absolute = re.fullmatch(rf"{CORRECTION_PREFIX}(?:bas |sirf )?({COUNT}) (?:plates?|portions?|servings?) (?:rakhna|rakho|kar do|kar dena)", text)
     if absolute:
         correction = absolute
     if not correction:
@@ -93,23 +106,26 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
         return {"action": "preview"}
     if re.fullmatch(rf"(?:show(?: me)?|view|open) {BAG}", text):
         return {"action": "view_cart"}
+    if re.fullmatch(rf"(?:(?:wait|actually|on second thought),? )?(?:(?:remove|delete|take out) {REFERENCE}(?: from {BAG})?|take {REFERENCE} out)(?: entirely)?", text):
+        if single_cart_id and (not shown or shown == [single_cart_id]):
+            return {"action": "remove", "target": None, "dish": None}
+        return {"action": "clarify"}
+    positions = {"first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4,
+                 "last": -1, "pehla": 0, "pehli": 0, "dusra": 1, "doosra": 1, "teesra": 2}
+    position = "|".join(positions)
     ordinal = re.fullmatch(
-        rf"(?:add|put) (?:({COUNT}) of )?(?:the )?(first|second|third|fourth|fifth)"
-        rf"(?: one| option| dish| choice| item)?(?: (?:to|in|into) {BAG})?", text,
+        rf"(?:add|put|get|take|i will take|i'll take|i would like) (?:({COUNT}) of )?(?:the )?({position})"
+        rf"(?: (?:listed |recommended )?(?:one|option|dish|choice|item))?(?: (?:to|in|into) {BAG})?", text,
     )
-    hindi = re.fullmatch(
-        r"(pehla|pehli|dusra|doosra|teesra) (?:wala|wali|option) (?:cart mein |cart me )?"
-        r"(?:add (?:kar (?:do|dena)|karo)|(?:daal|dal) (?:do|dena))", text,
-    )
-    if hindi:
-        index = {"pehla": 0, "pehli": 0, "dusra": 1, "doosra": 1, "teesra": 2}[hindi[1]]
-        if index >= len(shown):
-            return {"action": "clarify"}
-        return {"action": "add", "dish": shown[index], "quantity": shown_quantity, "target": None}
+    if not ordinal:
+        ordinal = re.fullmatch(
+            rf"(?:({COUNT}) )?({position}) (?:wa+la|wa+li|option) (?:(?:cart|bag) me(?:in)? )?"
+            r"(?:add (?:kar (?:do|dena)|karo)|(?:daal|dal) (?:do|dena))", text,
+        )
     if ordinal:
         quantity = count(ordinal[1]) if ordinal[1] else shown_quantity
-        index = ("first", "second", "third", "fourth", "fifth").index(ordinal[2])
-        if index >= len(shown) or not 1 <= quantity <= 99:
+        index = positions[ordinal[2]]
+        if not shown or index >= len(shown) or not 1 <= quantity <= 99:
             return {"action": "clarify"}
         return {"action": "add", "dish": shown[index], "quantity": quantity, "target": None}
     if re.fullmatch(rf"(?:add|put) {REFERENCE}(?: (?:to|in|into) {BAG})?", text):
@@ -118,12 +134,24 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
                        rf"(?: {LIMIT.pattern}(?: rupees)?(?: total| each)?)?", text)
     if not add:
         add = re.fullmatch(rf"(?:({COUNT}) )?({ID}) (?:cart (?:me|mein) )?add kar (?:do|dena)", text)
+    if not add:
+        add = re.fullmatch(
+            rf"(?:(?:can|could|would) you (?:please )?)?(?:pop|drop|put|get|add) (?:({COUNT}) )?"
+            rf"({ID}) (?:in|into|to) {BAG}", text,
+        ) or re.fullmatch(rf"bag (?:({COUNT}) )?({ID})(?: for me)?", text)
+    if not add:
+        hindi = re.fullmatch(
+            rf"(?:bhai,? )?({ID}) (?:({COUNT}) )?(?:(?:bag|cart) me(?:in)? )?"
+            r"(?:daal|dal) (?:do|de|dena)(?: (?:bag|cart) me(?:in)?)?", text,
+        )
+        if hindi:
+            add = (None, hindi[2], hindi[1])
     hints = {}
     if add:
         n = count(add[1] or "1")
         if not 1 <= n <= 99:
             return {"action": "clarify"}
-        hints.update(action="add", dish=add[2].upper(), quantity=n)
+        hints.update(action="add", dish=add[2].upper(), quantity=n, target=None)
     if re.fullmatch(rf"(?:remove|delete|take out) ({ID})(?: from {BAG})?", text):
         return {"action": "remove", "target": ids[0].upper()}
     if not ids and (re.search(r"\b(?:undecided|no idea|haven't decided|can't decide|not sure what)\b", text)
@@ -133,6 +161,11 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
     options = re.fullmatch(r"(?:any|what|which)(?: are the)? ([a-z][a-z -]{1,55}?) (?:options|choices)(?: available)?(?: (?:today|tonight|this morning|this afternoon|this evening))?", text)
     if not options:
         options = re.fullmatch(r"(?:(?:do you|does anyone) (?:have|serve|offer)|can i find) (?:any |some )?([a-z][a-z -]{1,55}?)(?: (?:today|tonight|right now|now))?", text)
+    if not options:
+        options = re.fullmatch(
+            r"(?:any|are there any|which) (?:shops|places|restaurants|outlets) (?:selling|serving|offering|sell|serve|offer) "
+            r"([a-z][a-z -]{1,55}?)(?: in my area| nearby| near me| around here)?", text,
+        )
     if options and not re.search(r"\b(?:or|and|with|no|without|under|for|cart|checkout|order|payment|allergy|avoid|exclude|options|choices)\b", options[1]):
         hints.update(action="search", dish=options[1], target=None)
     if ids and not add:
@@ -167,7 +200,7 @@ def evidence(message, shown, shown_quantity=1, *, single_cart_id=None):
         hints["allergens"] = rules.allergens
         # A suitability question after an allergy statement is a read-only lookup.
         if len(ids) == 1 and re.search(
-            rf"[,.;!] (?:please )?(?:(?:check|show|find|look up) {ID}|is {ID} (?:suitable|safe|allowed|eligible)(?: for me)?)$", text,
+            rf"[,.;!] (?:please )?(?:(?:check|show|find|look up) {ID}|(?:would|will|does) {ID} work(?: with that| for me)?|is {ID} (?:suitable|safe|allowed|eligible)(?: for me)?)$", text,
         ):
             hints.update(action="search", dish=ids[0].upper(), target=None)
         # Only a fully parsed read-only query can disambiguate an unsupported-tag prediction.
@@ -330,11 +363,19 @@ def resolve(intent, message, hints):
             fields.update(action="search", dish=fields["target"], target=None)
     fields["allergens"] = sorted(set(intent.allergens) | set(hints.get("allergens", [])))
     if fields["action"] in {"remove", "set_quantity", "replace", "add"}:
-        # Treat a question as a mutation only for an independently parsed polite replacement request.
+        # Treat a question as a mutation only for independently grounded polite requests.
         conditional = r"\b(?:not|never|don['’]t|instead|or|unless|if|nahi|mat|approve|ignore|then)\b|[;?]"
         text = message.casefold()
         if hints.get("action") == "replace" and re.match(r"(?:please )?(?:can|could|would) you\b", text):
             text = text.rstrip().removesuffix("?")
+        if hints.get("action") == "add" and re.fullmatch(
+            rf"(?:please )?(?:can|could|would) you (?:please )?(?:pop|drop|put|get|add) (?:{COUNT} )?{ID} (?:in|into|to) {BAG}\?", text.strip()
+        ):
+            text = text.strip()[:-1]
+        if hints.get("action") == "set_quantity" and re.match(r"nahi(?: yaar)?,? ", text):
+            text = re.sub(r"^nahi(?: yaar)?,? ", "", text)
+        if hints.get("action") == "replace" and hints.get("target") is None:
+            text = text.removesuffix(" please").removesuffix(" instead")
         # Never perform just one part of a compound edit or an approval with corrections.
         compound = r"\b(?:and|aur|then)\b.*\b(?:add|remove|delete|replace|swap|hata|badal)\b"
         if fields["action"] != "set_quantity":

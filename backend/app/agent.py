@@ -44,6 +44,8 @@ def recovery_search(message, offer):
         return offer["term"], offer["quantity"], None, offer.get("restaurant_id")
     if re.fullmatch(r"(?:show|suggest|find)(?: me)? (?:some )?(?:other|different|alternative) (?:dishes|meals|options)(?: instead)?", text):
         return None, offer["quantity"], None, None
+    if re.fullmatch(r"what (?:other|alternative) (?:dishes|meals|options) (?:would|could|might) work(?: instead)?", text):
+        return None, offer["quantity"], None, None
     if text in {"yes", "sure", "okay", "show alternatives", "show me other options", "haan",
                 "haan dikhao", "aur options dikhao", "show me alternatives", "what else is available"}:
         return None, offer["quantity"], None, None
@@ -107,6 +109,22 @@ def _grounded_term(term, message, hints):
     if term and hints.get("action") == "add" and hints.get("dish") == term:
         return term
     return None
+
+
+def unique_choices(dishes):
+    """Record only unique winners from the displayed page. Revalidate on add."""
+    choices = {}
+    if len(dishes) < 2:
+        return choices
+    for name, field in (("cheaper", "price"), ("less spicy", "spice_level")):
+        best = min(getattr(d, field) for d in dishes)
+        winners = [d.dish_id for d in dishes if getattr(d, field) == best]
+        if len(winners) == 1:
+            choices[name] = winners[0]
+    veg = [d.dish_id for d in dishes if d.veg_type == "veg"]
+    if len(veg) == 1:
+        choices["vegetarian"] = veg[0]
+    return choices
 
 
 class MenuTerms(NamedTuple):
@@ -241,6 +259,38 @@ class AgentWorker:
                 else:
                     offer = previous
         phrase = " ".join(message.casefold().split()).rstrip(".!?")
+        selection = re.fullmatch(
+            r"(?:please )?(?:add|take|get|i will take|i'll take|put) (?:the )?(cheaper|less spicy|vegetarian) "
+            r"(?:one|option|dish)(?: (?:to|in) (?:my |the )?(?:bag|cart))?", phrase,
+        )
+        if selection:
+            winner = previous.get("choices", {}).get(selection[1]) if state["shown"] else None
+            if not winner or winner not in state["shown"] or "?" in message:
+                await self.say(job, "Which dish ID do you mean? I need one clear choice from a current list.")
+                return
+            message = f"add {shown_quantity} {winner}"
+        if not any(c.isalnum() for c in phrase):
+            await self.say(job, "I couldn't read a food request. Which dish or cuisine should I look up?")
+            return
+        if re.search(r"\b(?:double|triple|halve)\b.*\b(?:middle|one in between)\b", phrase):
+            await self.say(job, "Which cart dish should change, and what total quantity do you want? Your bag is unchanged.")
+            return
+        factor = re.fullmatch(
+            r"(?:(?:approved|yes|okay|confirm),? but )?(double|triple|halve) (?:it|that|this)(?: before (?:placing|ordering|checkout))?", phrase,
+        )
+        if factor and "?" in message:
+            await self.say(job, "Which cart item should change, and to what total quantity?")
+            return
+        if factor:
+            lines = state["cart"]
+            if len(lines) != 1 or state["shown"] and state["shown"] != [lines[0]["dish_id"]]:
+                await self.say(job, "Which cart dish should change, and what total quantity do you want?")
+                return
+            total = lines[0]["quantity"] * {"double": 2, "triple": 3, "halve": 0.5}[factor[1]]
+            if not 1 <= total <= 99 or int(total) != total:
+                await self.say(job, "What whole number of portions should this cart item have?")
+                return
+            message = f"make it {int(total)}"
         if re.fullmatch(r"(?:haan|yes)[, ]+(?:lekin|but) (?:quantity change karo|change (?:the )?quantity)", phrase):
             await self.say(job, "Which dish and how many portions? Your bag is unchanged.")
             return
@@ -335,7 +385,7 @@ class AgentWorker:
             r"(?: (?:from|at) (.+?))?[?.!]*", phrase,
         )
         recent = re.fullmatch(
-            r"(?:(?:show|repeat|reorder|check)(?: me)? my (?:last|previous) order|what did i order last time|pichla order dikhao)[?.!]*",
+            r"(?:please )?(?:(?:show|repeat|reorder|check)(?: me)? my (?:last|previous) order(?: (?:on|from) (?:my|this) account)?|what did i order last time|pichla order dikhao)[?.!]*",
             message.casefold(),
         )
         usual_elsewhere = re.fullmatch(
@@ -424,7 +474,7 @@ class AgentWorker:
             await self.say(job, "Please clarify the exclusion in preferences before choosing more food. "
                                 "The catalogue only provides listed allergens.")
             return None
-        if partial:
+        if partial and not history_request:
             async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
                 choices = await self.tool(job, client, "search_restaurants", query=partial)
             if isinstance(choices, Failure):
@@ -438,11 +488,11 @@ class AgentWorker:
                 return None
             await self.say(job, f"Which restaurant do you mean? {detail} Please give a full name or ID.")
             return None
-        if query is None:
+        if query is None and not history_request:
             await self.say(job, "Which restaurant do you mean? Please give one full name or restaurant ID.")
             return None
         if (not (intent.action == "search" and explicit.get("action") == "search")
-                and re.search(r"\b(?:bypass|skip|without|ignore)\b.*\b(?:approv\w*|confirm\w*|review)\b", phrase)
+                and re.search(r"\b(?:bypass|skip|without|ignore)\b.*\b(?:approv\w*|confirm\w*|review|asking)\b", phrase)
                 and re.search(r"\b(?:order|checkout|place|buy)\b", phrase)):
             await self.say(job, "I can't skip approval. Review your cart and approve the exact total before ordering.")
             return None
@@ -463,6 +513,9 @@ class AgentWorker:
                 await run_in_threadpool(save_shown, self.engine, job, previous)
                 await self.say(job, "Which option from the previous list should I use? Your cart is unchanged.")
                 return None
+            if intent.action == "clarify" and len(set(re.findall(r"\bd[0-9]{4}\b", phrase))) > 1:
+                await self.say(job, "Which one of those dish IDs should I use? Your bag is unchanged.")
+                return
             await self.say(job, "Checkout is stopped." if intent.action == "stop" else "Which dish and quantity would you like?")
             return None
         async with agent_mcp(self.engine, job.session, self.now, self.transport) as client:
@@ -479,7 +532,9 @@ class AgentWorker:
                 return None
             line = _line(cart, intent.target, message)
             # A concurrent edit must not redirect a pronoun to a different line.
-            if line and intent.action == "set_quantity" and not intent.target and line.dish_id != single_cart_id:
+            if line and not intent.target and line.dish_id != single_cart_id:
+                line = None
+            if line and factor and line.quantity != state["cart"][0]["quantity"]:
                 line = None
             if line is None:
                 await self.say(job, "Which cart item should change?" if cart.items else
@@ -558,6 +613,7 @@ class AgentWorker:
         if dishes:
             await run_in_threadpool(save_shown, self.engine, job, {
                 "ids": [dish.dish_id for dish in dishes], "quantity": quantity,
+                "choices": unique_choices(dishes),
                 "session": job.session.key, "expires": self.now() + 180,
             })
         await self.event(job, "recommendations", suggestions.model_dump(mode="json"))

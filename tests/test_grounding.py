@@ -935,3 +935,65 @@ def test_recovery_accepts_only_an_unqualified_change_of_dish():
     offer = {"quantity": 4}
     assert recovery_search("Suggest different options instead", offer) == (None, 4, None, None)
     assert recovery_search("Suggest different options instead and buy", offer) is None
+
+
+@pytest.mark.parametrize("message,expected,n", [
+    ("Could you drop two D4242 into my bag?", "D4242", 2),
+    ("Bag three D4242 for me", "D4242", 3),
+    ("Bhai D4242 ek daal de bag mein", "D4242", 1),
+    ("Second waali daal do", "D3636", 1),
+    ("Get the last listed dish", "D3636", 1),
+    ("I will take the first one", "D4242", 1),
+])
+def test_grounded_selections_override_wrong_read(message, expected, n):
+    intent = parse(message, "view_cart", ["D4242", "D3636"])
+    assert (intent.action, intent.dish, intent.quantity) == ("add", expected, n)
+
+
+@pytest.mark.parametrize("message", [
+    "Can I get D4242?", "Get the last listed dish", "First waali daal do",
+    "Could you pop D4242 into my bag if cheap?", "Bag D4242 or D3636",
+    "Wait, remove that", "Bag zero D4242", "I will take the first one?",
+])
+def test_unresolved_selection_does_not_authorize(message):
+    assert parse(message, "clarify").action not in {"add", "remove", "confirm"}
+
+
+def test_read_only_lookup_subject_and_cart_scope():
+    assert parse("Any places serving rye dumplings near me?").dish == "rye dumplings"
+    lookup = parse("Gluten allergy here, would D4242 work with that?", "clarify")
+    assert (lookup.action, lookup.dish) == ("search", "D4242")
+    assert lookup.allergens
+    assert evidence("Wait, remove that", [], single_cart_id="D4242")["action"] == "remove"
+    assert evidence("Wait, remove that", ["D3636"], single_cart_id="D4242")["action"] == "clarify"
+
+
+def test_unique_display_choices_do_not_break_ties():
+    from types import SimpleNamespace
+    from backend.app.agent import unique_choices
+    a = SimpleNamespace(dish_id="D4001", price=80, spice_level=2, veg_type="veg")
+    b = SimpleNamespace(dish_id="D4002", price=90, spice_level=1, veg_type="egg")
+    assert unique_choices([a, b]) == {"cheaper": "D4001", "less spicy": "D4002", "vegetarian": "D4001"}
+    assert unique_choices([a]) == {}
+    b.price, b.spice_level, b.veg_type = 80, 2, "veg"
+    assert unique_choices([a, b]) == {}
+
+
+def test_relative_edit_interrupts_pending_approval(web, engine):
+    client, adapter = web
+    headers = signup(client)
+    adapter.fixtures.update({"add D1003": {"action": "add", "dish": "D1003"},
+                             "review": {"action": "preview"}, "make it 2": {"action": "preview"},
+                             "Wait, remove that": {"action": "view_cart"}})
+    turn(client, headers, "one", text="add D1003")
+    _, original = turn(client, headers, "two", text="review")
+    old = payloads(original, "preview_ready")[0]
+    _, edit = turn(client, headers, "three", text="Approved but double it before ordering")
+    new = payloads(edit, "preview_ready")[0]
+    assert new["total"] == 2 * old["total"] and new["approval_id"] != old["approval_id"]
+    assert client.post("/api/chat/turns", headers=headers, json={
+        "client_turn_id": "stale", "action": {"type": "approve", "approval_id": old["approval_id"]},
+    }).status_code == 409
+    _, removed = turn(client, headers, "four", text="Wait, remove that")
+    assert not payloads(removed, "cart_updated")[0]["items"]
+    assert not rows(engine, orders)

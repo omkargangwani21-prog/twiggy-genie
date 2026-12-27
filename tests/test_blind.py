@@ -34,3 +34,14 @@ def test_transfer_openings_are_disjoint(dataset):
         assert len(openings) == len(suite) == 20
         assert not seen.intersection(openings)
         seen.update(openings)
+
+
+def test_clarification_requires_relevant_content():
+    from scripts.blind import grade
+    from types import SimpleNamespace
+    rule = SimpleNamespace(allergens=[])
+    def failures(reply):
+        return grade(dict(action="clarify", bag=[], ambiguous=True), [], [],
+                     {"text_delta": [{"text": reply}]}, rule, {}, {})[0]
+    assert "clarification" in failures("What would you like?")
+    assert not failures("Which cart item should change?")

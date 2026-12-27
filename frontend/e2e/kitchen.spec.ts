@@ -274,8 +274,8 @@ test("quick commands complete an approved mobile checkout with inference off", a
   await expect(p.getByText(/from your past orders/)).toBeVisible();
   await expect(button(p, "Bag · 0")).toBeVisible();
   await expect(button(p, "Send")).toBeEnabled();
-  await input.fill("Show my last order");
-  await input.press("Enter");
+  await expect(button(p, "Try something different")).toBeVisible();
+  await click(p, "Show my last order");
   await expect(input).toHaveValue("");
   await ready(p);
   await expect(p.getByText(/from your past orders/)).toHaveCount(2);

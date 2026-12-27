@@ -30,6 +30,11 @@ A live mobile Qwen check looked up a dish, added it, changed the quantity to a p
 
 Cold starts remain a risk. On the preceding release, two separate token attempts via the Worker returned 503 after approximately 63 seconds each. Render returned 502 directly. The service later recovered. Warm checks cannot establish compatibility with an undisclosed evaluator timeout.
 
+## Controller regression evidence
+
+The 34/40 sample result below belongs to the frozen configuration documented in EVALUATION.md. Subsequent controller changes cover conversational cart edits, displayed choices, missing dishes and allergy questions. The latest difficult live run before those changes passed 8/15 pre-approval scenarios and 0/3 checkout journeys. Local regression replay used the recorded intents plus scripted responses for previously unreached turns. It passed 15/15 and 3/3 with no flagged unauthorized actions. These are development cases. They do not measure generalization or hosted model quality. Test the controller with `python -m pytest tests/test_grounding.py tests/test_blind.py` after setting TWIGGY_DATASET.
+
+
 ## M6 evaluation results
 
 The locked local rerun on `4d54523` used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
