@@ -680,7 +680,7 @@ function Kitchen({
     : ["Paneer", "Chole", "Jeera Rice"];
   const shortcuts = (
     <div className="wrap">
-      {(chatEnabled ? [...options, "Suggest for now", "My usual", ...(order ? ["Cheaper than my usual"] : [])] : options).filter(t => !chat || expanded || ["Review", "Stop checkout"].includes(t)).map((t) => (
+      {(chatEnabled ? [...options, "Suggest for now", "My usual", ...(order ? ["Show my last order", "Cheaper than my usual", "Try something different"] : [])] : options).filter(t => !chat || expanded || ["Review", "Stop checkout"].includes(t)).map((t) => (
         <button
           className="pill"
           key={t}
