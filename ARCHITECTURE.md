@@ -1,6 +1,8 @@
 # Architecture
 
-## Release evidence · 402bf6a
+## Release evidence · 4d54523
+
+A single displayed option and a single cart line can refer to the same dish. For retrospective counts the controller compares the dish IDs and checks the live line again before sending a versioned edit. It asks for clarification when the references conflict. After a failed lookup, an explicit request for other dishes can consume the session-bound offer. It preserves dietary exclusions and never places an order.
 
 A dish query is evidence for discovery. Only a unique single-character correction to a short, positive menu lookup can change its spelling. It cannot add an item. For a single cart line, an explicit quantity correction targets the current line and version. A correction invalidates the previous quote. Concurrent identical placements return the same receipt. A mixed command can require clarification.
 

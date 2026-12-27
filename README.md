@@ -1,16 +1,24 @@
 # Twiggy Genie
 
-## Release evidence · 402bf6a
+## Release evidence · 4d54523
+
+A live mobile Qwen check looked up a dish, added it, changed the quantity to a pair and verified the ₹456 preview. The order list stayed empty until approval. Exactly one receipt survived reload. The test also checked past-order suggestions and tracking. The official sample remains 34/40. See [the evaluation report](EVALUATION.md) for task definitions and limitations.
+
+Cold starts remain a risk. On the preceding release, two separate token attempts via the Worker returned 503 after approximately 63 seconds each. Render returned 502 directly. The service later recovered. Warm checks cannot establish compatibility with an undisclosed evaluator timeout.
+
+### Earlier release · 402bf6a
 
 Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. In a separate Claude customer conversation, a ₹300 budget blocked a ₹456 change. The customer chose two pav bhaji for ₹228, approved the preview and tracked the order. See [external client evidence](EXTERNAL_MCP.md).
 
-The hosted application runs the code from `402bf6a`. Open the kitchen, set your city and dietary preferences, and try a dish plus a budget. Review the item, quantity and total before approving. Orders are simulated. To use another assistant, open Preferences → Connect an MCP assistant and follow [the connection guide](EXTERNAL_MCP.md).
+### Getting started
+
+The hosted application runs `4d54523`. Open the kitchen, set your city and dietary preferences, and try a dish plus a budget. Review the item, quantity and total before approving. Orders are simulated. To use another assistant, open Preferences → Connect an MCP assistant and follow [the connection guide](EXTERNAL_MCP.md).
 
 | Capability | Evidence | Limit |
 |---|---|---|
-| Accounts, commerce and policy | 224 SQLite and 224 isolated TLS PostgreSQL tests | Same tests across two engines |
+| Accounts, commerce and policy | 239 SQLite and 239 isolated TLS PostgreSQL tests on `780eca5` | Final lookup patch checked separately on both engines |
 | External assistants | 28 local scenarios, 18 hosted, 4 gateway tests | Judge timeout and redirect policy unknown |
-| Qwen and evaluation | 34/40 official sample, 19/20 new transfer, 50/52 regression replay | The initial 52-case attempt passed 32/52. [Evaluation details](EVALUATION.md) |
+| Qwen and evaluation | 34/40 official sample, 22/22 transfer, 21/22 replay | The initial challenge passed 10/22. [Evaluation details](EVALUATION.md) |
 | Live progress, preferences and tracking | Chrome release suite 11/11, two themes at five widths | Voice recognition varies by device |
 | Group suggestions | Separate guest and host, host controls checkout | No shared checkout authority |
 

@@ -1,6 +1,10 @@
 # External MCP readiness
 
-## Release evidence · 402bf6a
+## Release evidence · 4d54523
+
+The hosted gateway passed 18/18 with 119 tool calls, 23 expected negative responses and zero observed policy violations. Nearest-rank p95 was 1,022.30 ms versus 469.57 ms on 8775a4c. The separate TypeScript client discovered 12 tools, tracked a ₹409 receipt and cancelled it. Inspector verified an empty cart. Local 780eca5 ran 28/28 including controlled expiry checks, with 167 calls and p95 31.34 ms. These timings include transport and vary with load. Successful warm calls do not establish cold readiness. See [deployment evidence](DEPLOYMENT.md).
+
+## Earlier evidence · 402bf6a
 
 Loopback with a controlled clock · 28/28 scenarios, 167 calls, 37 negative responses, 0 observed policy violations, 67.37 ms nearest-rank p95. Four additional isolated HTTP checks passed for shared request keys across identities, exchanged quotes, two concurrent four-request placement bursts and isolation after cancellation.
 

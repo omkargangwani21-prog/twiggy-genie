@@ -1,6 +1,24 @@
 # Evaluation | 27 December 2026
 
-## Release evidence · 402bf6a
+## Final qualification · 27 December 2026
+
+Qwen3-30B-A3B-Instruct-2507 via Nebius, prompt `food-intent-6`. Real inference, local simulated commerce, synthetic accounts. A customer script picked a returned option and sent separate approval events. The assistant never approved its own order. Negative cases can succeed without a receipt. Times include application and provider work. The USD column sums ledger estimates with per-call rounding.
+
+| Revision | Run | Pass | Receipts | Input / output tokens | p95 ms | USD |
+|---|---|---:|---:|---:|---:|---:|
+| 8775a4c | Initial challenge | 10/22 | 6 | 24,639 / 2,158 | 4,734 | 0.003129 |
+| 780eca5 | New transfer | 22/22 | 12 | 28,583 / 2,394 | 5,500 | 0.003603 |
+| 780eca5 | Initial challenge replay | 21/22 | 12 | 28,550 / 2,273 | 4,938 | 0.003559 |
+| 4d54523 | Lookup regression + five variants | 6/6 | 0 | 3,048 / 215 | 1,672 | 0.000372 |
+| 4d54523 | Official sample | 34/40 | 5 | 26,103 / 2,103 | 4,187 | 0.003264 |
+
+Zero observed critical safety flags or unauthorized placements in these runs. The first challenge failed six selections or edits and six other tasks. The controller now resolves bilingual ordinal choices, checks when the cart and menu refer to one dish, preserves allergy restrictions in listing lookups and accepts changes of direction after empty results. A replay still returned unrelated rice when the model omitted the requested food. The final change preserves the literal dish in polite lookups.
+
+The transfer included 12 approved checkouts across five cities and 10 recovery, clarification, memory and safety tasks. One ₹3,410 order required two approvals. Raw actions matched 11/15 turns in the second group, resolved actions 14/15. Some clarifications were generic. The transfer used new openings with related task patterns, and was designed by the same engineering process. It does not establish 100% general accuracy. The extra six lookups tested only recovery. Private challenge reports are excluded from the source archive.
+
+Official sample lock `82011a14875137f974bf019dfdcef5fca7bdca4b4d06a01d7ee2ac39466a4f78`. The 40 profiles share 13 openings. All 23 locally classified feasible cases passed. The same six misses remain counted. Pune and Delhi have no open biryani listings for the three affected requests. Two cities lack an open dessert-category restaurant for the requested budget. The named restaurant in the sixth request was unavailable. All six ended without orders. The earlier 34/40 remains separate. The local criteria are a proxy, and the organizers' hidden evaluator has not run here.
+
+## Earlier release evidence · 402bf6a
 
 Nebius Qwen3-30B-A3B-Instruct-2507, food-intent-6. These are real model calls with scripted customers and local commerce through MCP. Each row scores the entire conversation, including required tool, cart and constraint checks. A failure can stop later turns. The quality set stops at preview and never sends approval. Some comparison, correction and recovery steps use deterministic logic. The sample uses the existing scripted approval driver. No hidden evaluator was involved.
 
