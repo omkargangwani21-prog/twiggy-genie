@@ -271,7 +271,10 @@ def menu_evidence(message, hints, names, cuisines):
     meal = re.search(r"\b(?:lunch|breakfast|dinner|snack|meal|food|brunch|supper)\b", text)
     # A literal menu lookup must not silently become an unrestricted recommendation
     # when the provider drops the subject. Restrict this fallback to plain noun phrases.
-    literal = re.fullmatch(r"(?:look up|search for|find|show)(?: me)? (?:some |a |an )?([a-z]{2,24}(?: [a-z]{2,24}){1,2})", text)
+    literal = re.fullmatch(
+        r"(?:(?:can|could|would) you )?(?:please )?(?:look up|search for|find|show)(?: me)? "
+        r"(?:some |a |an )?([a-z]{2,24}(?: [a-z]{2,24}){1,2})", text,
+    )
     if literal and not (dish or categories or meal or hints.get("allergens")) and not re.search(
         r"\b(?:something|anything|options?|choices?|my|any|other|different|more|usual|orders?|meals?|suggestions?|"
         r"today|menu|me|hot|cheap|mild|healthy|quick|less|spicy|vegan|veg|vegetarian|jain|allergy|without|no|with|and|in|from)\b",

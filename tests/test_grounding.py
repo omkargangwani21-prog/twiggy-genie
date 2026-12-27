@@ -831,6 +831,9 @@ def test_unseen_menu_lookup_cannot_become_generic_recommendations():
     from backend.app.grounding import menu_evidence
     assert menu_evidence("Search for mango ravioli", {}, set(), set())["dish"] == "mango ravioli"
     assert not menu_evidence("Show my orders", {}, set(), set())
+    for prefix in ("Would you please look up", "Could you find", "Can you show me"):
+        assert menu_evidence(prefix + " a quince pie?", {}, set(), set())["dish"] == "quince pie"
+        assert not menu_evidence(prefix + " my orders?", {}, set(), set())
 
 
 @pytest.mark.parametrize("phrase,quantity", [
