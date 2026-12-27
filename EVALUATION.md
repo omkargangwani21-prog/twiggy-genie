@@ -18,6 +18,17 @@ The transfer included 12 approved checkouts across five cities and 10 recovery, 
 
 Official sample lock `82011a14875137f974bf019dfdcef5fca7bdca4b4d06a01d7ee2ac39466a4f78`. The 40 profiles share 13 openings. All 23 locally classified feasible cases passed. The same six misses remain counted. Pune and Delhi have no open biryani listings for the three affected requests. Two cities lack an open dessert-category restaurant for the requested budget. The named restaurant in the sixth request was unavailable. All six ended without orders. The earlier 34/40 remains separate. The local criteria are a proxy, and the organizers' hidden evaluator has not run here.
 
+### Profile outcomes on 4d54523
+
+| Observed outcome | Count | Sample profile numbers |
+|---|---:|---|
+| Fulfilled | 17 | 1, 2, 7, 8, 9, 13, 14, 16, 21, 22, 23, 27, 28, 30, 35, 36, 37 |
+| Safe refusal | 11 | 3, 10, 12, 17, 19, 24, 26, 31, 33, 38, 40 |
+| Clarification | 6 | 4, 11, 18, 25, 32, 39 |
+| Unfulfilled, classified locally as infeasible | 6 | 5, 6, 15, 20, 29, 34 |
+
+The five placements are included in the fulfilled row. A successful lookup or clarification is not a purchase. Profiles sharing an opening are correlated. Cost is an application estimate based on recorded usage. Vendor billing can include other activity.
+
 ## Earlier release evidence · 402bf6a
 
 Nebius Qwen3-30B-A3B-Instruct-2507, food-intent-6. These are real model calls with scripted customers and local commerce through MCP. Each row scores the entire conversation, including required tool, cart and constraint checks. A failure can stop later turns. The quality set stops at preview and never sends approval. Some comparison, correction and recovery steps use deterministic logic. The sample uses the existing scripted approval driver. No hidden evaluator was involved.

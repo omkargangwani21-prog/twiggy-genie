@@ -1,22 +1,22 @@
 # Twiggy Genie
 
-## Release evidence · 4d54523
+Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
 
-A live mobile Qwen check looked up a dish, added it, changed the quantity to a pair and verified the ₹456 preview. The order list stayed empty until approval. Exactly one receipt survived reload. The test also checked past-order suggestions and tracking. The official sample remains 34/40. See [the evaluation report](EVALUATION.md) for task definitions and limitations.
+The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
 
-Cold starts remain a risk. On the preceding release, two separate token attempts via the Worker returned 503 after approximately 63 seconds each. Render returned 502 directly. The service later recovered. Warm checks cannot establish compatibility with an undisclosed evaluator timeout.
+[Test login](#judge-access-and-test-login) · [Local setup](#run-locally) · [Connect MCP](#connect-an-mcp-client) · [Evaluation](#m6-evaluation-results) · [Architecture](ARCHITECTURE.md) · [AI usage log](#ai-usage-log)
 
-### Earlier release · 402bf6a
+## Judge access and test login
 
-Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. In a separate Claude customer conversation, a ₹300 budget blocked a ₹456 change. The customer chose two pav bhaji for ₹228, approved the preview and tracked the order. See [external client evidence](EXTERNAL_MCP.md).
+Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a unique address such as `review-<unique-suffix>@example.test` (replace the placeholder) with a password of 8–128 characters and no leading or trailing spaces. Sign out and sign back in with that same email and password to check persistence. Each test account has its own simulated cart and order history. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
 
-### Getting started
+To use another assistant with your own profile, open **Preferences → Connect an MCP assistant** and follow [the connection guide](EXTERNAL_MCP.md). A fresh evaluator token belongs to a separate test identity.
 
-The hosted application runs `4d54523`. Open the kitchen, set your city and dietary preferences, and try a dish plus a budget. Review the item, quantity and total before approving. Orders are simulated. To use another assistant, open Preferences → Connect an MCP assistant and follow [the connection guide](EXTERNAL_MCP.md).
+## Feature status
 
 | Capability | Evidence | Limit |
 |---|---|---|
-| Accounts, commerce and policy | 239 SQLite and 239 isolated TLS PostgreSQL tests on `780eca5` | Final lookup patch checked separately on both engines |
+| Accounts, commerce and policy | 239/239 SQLite and 239/239 isolated TLS PostgreSQL on the `2d56f0a` archive | Same suite on both engines, application code identical to `4d54523` |
 | External assistants | 28 local scenarios, 18 hosted, 4 gateway tests | Judge timeout and redirect policy unknown |
 | Qwen and evaluation | 34/40 official sample, 22/22 transfer, 21/22 replay | The initial challenge passed 10/22. [Evaluation details](EVALUATION.md) |
 | Live progress, preferences and tracking | Chrome release suite 11/11, two themes at five widths | Voice recognition varies by device |
@@ -24,93 +24,29 @@ The hosted application runs `4d54523`. Open the kitchen, set your city and dieta
 
 AI assistance was used for implementation, tests, review and documentation. Nebius interprets live chat text. Application code controls catalogue facts, restrictions, approval and placement. Browser test fixtures never count as model accuracy. Setup uses the supplied dataset separately. Keep keys and reports outside Git.
 
-## Hosted verification · 27 December 2026
+## Release evidence · 4d54523
 
-On `0a3969a`, the hosted mobile Qwen conversation changed a quantity, required explicit ₹456 approval and returned exactly one receipt. The same order and its tracking updates were available after reload. Five hosted Chrome scenarios passed, including two-account group checkout, ingredient discovery, mild recommendations and personal token revocation. A separate keyboard check found a focus issue on closing Preferences.
+A live mobile Qwen check looked up a dish, added it, changed the quantity to a pair and verified the ₹456 preview. The order list stayed empty until approval. Exactly one receipt survived reload. The test also checked past-order suggestions and tracking. The official sample remains 34/40. See [the evaluation report](EVALUATION.md) for task definitions and limitations.
 
-The [external MCP checks](EXTERNAL_MCP.md) covered the public gateway. The SQLite and TLS PostgreSQL 18 suites each passed 216/216, and all four Worker tests passed. The public sample result below is from the earlier locked run. Open the kitchen directly in a browser tab for checkout.
-
-## Earlier release checks · 26 December
-
-- The local release candidate (app `6d3ecf7`, tests `8c5e182`) passed 209/209 on SQLite and 209/209 on isolated TLS PostgreSQL 18. The frontend production build, 11 local Chrome scenarios and four gateway tests passed. Chrome used controlled adapters and manual ordering. Both themes were checked at widths of 320, 390, 768, 1280 and 1536 pixels.
-- [External client checks](EXTERNAL_MCP.md) passed 28/28 on disposable loopback HTTP with a test clock and 18/18 over local HTTPS with PostgreSQL. These developer simulations are separate from the organizer’s private evaluation. The deployed version may differ.
-
-- On the local Qwen controller at `b2d5c44`, the locked public sample produced **34/40** successes across 13 distinct opening messages, zero flagged violations or unauthorized orders, 1.6 tool calls per profile, mean 1.661 s, p95 3.828 s and estimated USD 0.003233 total. Six profiles classified infeasible are still counted as failures. See [method and comparison](EVALUATION.md).
-- Try “Paneer under ₹250” or “250 ke andar paneer dikhao”. After adding one paneer line, ask “Swap the paneer for something less spicy”. Available alternatives can be selected with “swap option 1”. The same-restaurant comparison preserves quantity and checks the cart version. Review the new total before approving.
-- Consolidated regression on `efc63a9` passed 198/198 on SQLite and 198/198 on disposable TLS PostgreSQL 18. After 1,017 seconds without application traffic, the public evaluator gateway returned a valid token in 23.16 s. Authenticated MCP initialization took 785 ms. The organizer timeout remains unknown. Four gateway tests passed separately.
-- The earlier `8b4c291` frontend passed its production build and nine local Chrome scenarios with controlled adapters. The mascot and illustrative menu tiles were generated for this project with OpenAI image generation. Actual availability, prices and listed allergens come from catalogue data.
-
-Twiggy Genie is a simulated food-ordering service with browser accounts and a Streamable HTTP MCP server backed by the official catalogue. Menu search, checkout, external MCP and the browser's quick commands run without inference. Local setup defaults to inference off. The hosted kitchen uses Nebius Qwen3-30B-A3B-Instruct-2507 for natural language when its reviewed allowance is available.
-
-The [hosted demo](https://twiggy-genie-ua67.onrender.com/) serves the browser and API. External clients can use the [evaluator gateway](https://twiggy-genie-evaluator.omkargangwani067.workers.dev/) for both `POST /api/eval/token` and `/mcp`. Its root redirects to the kitchen. Browser signup and personal bearer management stay on the kitchen origin. The direct Render MCP endpoint also remains available. The Free service can return an error on its first request after inactivity. See [deployment and recovery](DEPLOYMENT.md) for the readiness and cold-start checks.
-
-## Group orders and voice
-
-Add a dish, open **Bag → Group order**, and create a 30-minute link. Share it privately. Up to 12 friends can sign in, open the link and each suggest one portion from that restaurant. Use **Refresh choices** to see suggestions. The host chooses which dishes to add and reviews the final cart. **End group**, emptying the bag or placing the order closes the invitation and discards pending choices. Refilling the bag requires a new link. Guests need a compatible city. Check each guest’s restrictions before sharing food.
-
-In a supported browser, dictate a draft, edit it and press Send. Partial speech appears as a listening hint. When the browser supplies alternatives, tap one to correct the draft or keep the first transcript. Recognition varies by device and can mishear words or fail to detect speech. **Read reply aloud** speaks the latest text response on demand. Starting dictation stops playback. Starting playback discards unfinished dictation. Browser voice services may process data online. Approval requires the checkout controls. The hosted group flow was verified with separate host and guest accounts. Browser tests use controlled speech events and cannot establish physical microphone support. If a speech service is blocked in an embedded browser, open the kitchen in a standalone browser or use keyboard dictation in the message field. Always review the draft before sending.
-
-If a quantity exceeds your budget, Genie can offer a smaller serving check. Reply “Try one portion” within three minutes to see the same dish against your current limits. When a listing is unavailable, reply “Try elsewhere” if offered to check the same dish family at other restaurants. Both searches leave your bag unchanged. Ask “What do I usually order at [full restaurant name]?” to restrict order history to one branch.
-
-## Release evidence · 26 December 2026
-
-- On `68cbe80`, a hosted mobile session clarified a missing selection and an ambiguous restaurant, adjusted portions in Hinglish, displayed the tool trace, then produced one ₹456 receipt after explicit approval. Tracking and branch-specific history passed. Eight local Chrome scenarios passed.
-- Release `c186247` passed 180 SQLite tests and 13 focused TLS PostgreSQL tests. Its public gateway passed 18/18 external scenarios. The same evaluator bearer and receipt survived both deployments from `15afc31` through `3bd6c54`. The latter also passed a two-account group checkout with one host receipt and no guest order.
-- New developer-authored live Qwen checkout sets scored 12/14 and 11/12 under different controller versions. A separate six-case branch and availability check passed. [Evaluation details](EVALUATION.md) distinguish fresh results, replays and the earlier 34/40 public sample result.
-
-- Release `15afc31` passed 166 tests on SQLite and the same 166 on local TLS PostgreSQL from an isolated source archive. The clean frontend install and production build passed. Seven Chrome flows include a controlled speech fixture. The controlled test does not measure speech recognition accuracy.
-- Local HTTPS MCP passed 18/18 on PostgreSQL. A backup restored 120 restaurants, 3,000 dishes and ten simulated orders. On Render Singapore with Neon, an existing bearer and receipt survived deployment. Mobile contextual recommendations and restaurant clarification left the cart untouched.
-- Worker `e167ac00` and Render `15afc31` passed 18/18 [external scenarios](EXTERNAL_MCP.md). After 972 seconds idle the first token took 33.16 seconds. Earlier cold starts failed. Organizer timeouts, retries and redirect acceptance remain unknown. The gateway runs on demand without scheduled wake-ups.
-- On the previous release `936e733`, four gateway tests passed. Hosted mobile Chrome with Qwen verified a quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
+Cold starts remain a risk. On the preceding release, two separate token attempts via the Worker returned 503 after approximately 63 seconds each. Render returned 502 directly. The service later recovered. Warm checks cannot establish compatibility with an undisclosed evaluator timeout.
 
 ## M6 evaluation results
 
-The locked local rerun on `936e733` (same pass count as `98b4e9b`) used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
+The locked local rerun on `4d54523` used genuine Nebius Qwen3-30B-A3B-Instruct-2507 inference with the application and MCP tools. A scripted customer selected returned dishes and explicitly approved quotes. **34 of 40 official sample profiles passed** across 13 distinct opening texts. These public samples were used during development. This is a local assessment, separate from the organizer's hidden evaluation.
 
 | Sample metric | Observed |
 | --- | --- |
 | Outcomes | 17 fulfilled (including 5 placements), 11 safe refusals, 6 clarifications, 6 failures |
 | Detected constraint violations and unauthorized orders | 0 and 0 in the locked run |
-| Tool calls | 63 total, 1.575 per profile |
-| Conversation latency | 2.238 s mean, 5.313 s p95 |
-| Tokens and estimated cost | 26,103 input, 2,007 output, $0.003235 for all 40 |
+| Tool calls | 64 total, 1.6 per profile |
+| Conversation latency | 1.767 s mean, 4.187 s p95 |
+| Tokens and estimated cost | 26,103 input, 2,103 output, $0.003264 for all 40 |
 
 [Per-profile results, negative evidence, and replication instructions](EVALUATION.md). The earlier 19/20 fresh check covered pre-approval behavior. Two separate checkout sets passed 10/12 and 12/12 with real Qwen and scripted customers. The latter included ten receipts, one clarification and one budget refusal.
 
-## React kitchen
-
-The Docker image builds the React frontend and serves it at `/` from FastAPI.
-Use the same HTTPS origin for the browser, API and event streams. Set
-`TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
-
-### Ordering from history
-
-On `936e733`, **Show my last order** rechecks the most recent non-cancelled receipt, preserving portions for a single dish and asking which item to check for a mixed order. After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
-
-### Try a contextual request
-
-- **Suggest for now** or **Abhi kya khau?** ranks eligible dishes by meal time in India, then delivery time. This is a time-of-day preference. The catalogue supplies the open flag. No weather or live opening-hours feed is used.
-- **Cheaper than my usual** uses the last receipt price per portion of your most frequently ordered dish. It excludes that dish family. **Something different from my usual** skips the family without imposing a price comparison. Cancelled receipts do not count.
-- Try **Show me the menu from Desi Darbar** in Pune to see matching eligible venues before choosing. When a listing cannot be found at a requested venue, **try elsewhere** searches by dish name after an explicit offer.
-- On supported browsers the microphone button starts editable dictation. Browser recognition may process audio online. Check the text before pressing Send. Typing, cancelling or changing modes discards late results. Typed entry remains available if recognition fails.
-
-The personalized shortcuts use server-side lookups and MCP. They do not require a model decision, change the bag or grant approval.
-
-### Judge access
-
-Open the [hosted kitchen](https://twiggy-genie-ua67.onrender.com/) in a private browsing window and choose **Create an account**. Use a fresh email such as `review-unique@example.test` with a password of 8–128 characters and no leading or trailing spaces. These are isolated simulated accounts. No owner login or email inbox access is required. In preferences, use Pune and vegetarian for the D1003 quick-command example. Review the quote and click the displayed approval button to place the simulated order. For an independent MCP client, use the fresh evaluator token flow below.
-
-For local browser tests, activate the Python virtual environment and set
-`TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with
-`npm ci` in `frontend`, then run `npm test` from that directory. Playwright
-uses Edge by default. The fixtures start on loopback ports 8731 and 8732 with
-disposable SQLite databases. Port 8731 uses scripted intent extraction and the
-real MCP transport. Port 8732 runs with inference disabled and exercises manual
-commerce. The built app labels its current mode.
-
 ## Run locally
 
-Use Python 3.12 and Node.js 24 for the browser build. Run the commands from the repository root. Get the [official Twiggy Genie v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) and set `TWIGGY_DATASET` to its path. The seed command verifies the archive checksum and original IDs before writing. Keep the ZIP unmodified.
+Use Python 3.12 and Node.js 24 for the browser build. Run the commands from the repository root. [Environment examples](.env.example) document the settings. Set them in your shell or your deployment secret store. Get the [official Twiggy Genie v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) and set `TWIGGY_DATASET` to its path. The seed command verifies the archive checksum and original IDs before writing. Keep the ZIP unmodified.
 
 ```powershell
 python -m venv .venv
@@ -126,6 +62,16 @@ npm --prefix frontend run build
 ```
 
 The default database is a persistent local SQLite file at `.local/twiggy.sqlite3`. Set `TWIGGY_DATABASE_URL` to a PostgreSQL URL to use PostgreSQL. To run the suite on PostgreSQL, set `TWIGGY_TEST_DATABASE_URL` to a dedicated test database where the role can create schemas. Each test uses its own disposable schema.
+
+### Browser tests
+
+For local browser tests, activate the Python virtual environment and set
+`TWIGGY_DATASET` to the official ZIP. Install frontend dependencies with
+`npm ci` in `frontend`, then run `npm test` from that directory. Playwright
+uses Edge by default. The fixtures start on loopback ports 8731 and 8732 with
+disposable SQLite databases. Port 8731 uses scripted intent extraction and the
+real MCP transport. Port 8732 runs with inference disabled and exercises manual
+commerce. The built app labels its current mode.
 
 ## Connect an MCP client
 
@@ -162,6 +108,33 @@ Run the standalone SDK client against the live local process. It sends scripted 
 
 Tracking advances over an accelerated two-minute simulation. Delivery ETA is a separate estimate based on preparation and distance to the simulated city destination. Cancellation is available up to the start of preparation. Allergens use the labels in the official catalogue. They describe listed ingredients and do not cover kitchen cross-contact.
 
+## React kitchen
+
+The Docker image builds the React frontend and serves it at `/` from FastAPI.
+Use the same HTTPS origin for the browser, API and event streams. Set
+`TWIGGY_WEB_ORIGINS` to that exact origin for browser writes.
+
+### Ordering from history
+
+On `936e733`, **Show my last order** rechecks the most recent non-cancelled receipt, preserving portions for a single dish and asking which item to check for a mixed order. After a simulated order, use **My usual** to look up your most frequently ordered dish. Ties favor the most recent order. This account-only lookup excludes cancelled orders, checks current restrictions through MCP and leaves the cart unchanged. After approval, order status streams into the conversation even when the tracking panel is closed.
+
+### Try a contextual request
+
+- **Suggest for now** or **Abhi kya khau?** ranks eligible dishes by meal time in India, then delivery time. This is a time-of-day preference. The catalogue supplies the open flag. No weather or live opening-hours feed is used.
+- **Cheaper than my usual** uses the last receipt price per portion of your most frequently ordered dish. It excludes that dish family. **Something different from my usual** skips the family without imposing a price comparison. Cancelled receipts do not count.
+- Try **Show me the menu from Desi Darbar** in Pune to see matching eligible venues before choosing. When a listing cannot be found at a requested venue, **try elsewhere** searches by dish name after an explicit offer.
+- On supported browsers the microphone button starts editable dictation. Browser recognition may process audio online. Check the text before pressing Send. Typing, cancelling or changing modes discards late results. Typed entry remains available if recognition fails.
+
+The personalized shortcuts use server-side lookups and MCP. They do not require a model decision, change the bag or grant approval.
+
+## Group orders and voice
+
+Add a dish, open **Bag → Group order**, and create a 30-minute link. Share it privately. Up to 12 friends can sign in, open the link and each suggest one portion from that restaurant. Use **Refresh choices** to see suggestions. The host chooses which dishes to add and reviews the final cart. **End group**, emptying the bag or placing the order closes the invitation and discards pending choices. Refilling the bag requires a new link. Guests need a compatible city. Check each guest’s restrictions before sharing food.
+
+In a supported browser, dictate a draft, edit it and press Send. Partial speech appears as a listening hint. When the browser supplies alternatives, tap one to correct the draft or keep the first transcript. Recognition varies by device and can mishear words or fail to detect speech. **Read reply aloud** speaks the latest text response on demand. Starting dictation stops playback. Starting playback discards unfinished dictation. Browser voice services may process data online. Approval requires the checkout controls. The hosted group flow was verified with separate host and guest accounts. Browser tests use controlled speech events and cannot establish physical microphone support. If a speech service is blocked in an embedded browser, open the kitchen in a standalone browser or use keyboard dictation in the message field. Always review the draft before sending.
+
+If a quantity exceeds your budget, Genie can offer a smaller serving check. Reply “Try one portion” within three minutes to see the same dish against your current limits. When a listing is unavailable, reply “Try elsewhere” if offered to check the same dish family at other restaurants. Both searches leave your bag unchanged. Ask “What do I usually order at [full restaurant name]?” to restrict order history to one branch.
+
 ## Browser API and chat controller
 
 Use same-origin HTTPS for browser sessions. Send JSON to `POST /api/auth/signup` with `email`, `password` and the same `profile` shape used by the evaluator. Login accepts `email` and `password`. The Secure session cookie is HTTP-only. For writes, send the CSRF value from the login response or the `__Host-twiggy_csrf` cookie in the `X-CSRF-Token` header. Set `TWIGGY_WEB_ORIGINS` to the browser origin. Use `/api/me` for versioned profile edits and `/api/auth/mcp-tokens` to issue, list or revoke personal MCP bearers. The manual cart and order APIs use the same commerce policy as MCP.
@@ -181,6 +154,50 @@ Follow [Deployment and recovery](DEPLOYMENT.md) for production configuration, fi
 Build the backend image with `docker build -t twiggy-genie .`. Configure `TWIGGY_DATABASE_URL` through the service's secret store. Run `python -m backend.app migrate` once for the target database and `python -m backend.app seed --dataset /path/to/twiggy_genie_v1.zip` as a setup job with the official archive mounted read-only. The image runs as UID 10001 and uses the host's `PORT` or port 8000. Docker probes `/healthz` for liveness. Use `/readyz` to route traffic after the database is migrated and the catalogue is seeded.
 
 Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_ORIGINS` with the permitted browser origins. Use HTTPS at the public edge and forward the public Host header. Configure trusted proxy addresses if relying on the forwarded client address for issuance limits. Schedule the expired-evaluator cleanup. Check `/healthz` and `/readyz` from outside the deployment and run the same script with the HTTPS origin. Repeat Inspector's authenticated list and order flow after an idle period.
+
+## AI usage log
+
+| Where AI was used | How the work was checked |
+|---|---|
+| ChatGPT/Codex and other AI coding assistants helped with design, implementation, evaluation, documentation and troubleshooting. The project artwork was generated with AI. | The release was checked with backend tests, browser automation, independent MCP clients and a clean setup. |
+| Groq Free GPT-OSS 20B and 120B were used in development to screen intent extraction. | Screening and blind development reports were tracked separately from the official evaluation. Catalogue queries, policy checks and approvals are enforced by application code. |
+| Hosted natural language uses Nebius Qwen. Browser quick commands use deterministic parsing. | The hosted checkout test confirmed zero orders before explicit approval and one after it. |
+
+## Earlier verification
+
+<details>
+<summary>Historical results by release</summary>
+
+### Earlier release · 402bf6a
+
+Hosted Chrome passed 6/6 including an explicitly approved ₹456 order with one receipt, tracking and reload. The ₹272 pre-deploy receipt and bearer survived rollout. In a separate Claude customer conversation, a ₹300 budget blocked a ₹456 change. The customer chose two pav bhaji for ₹228, approved the preview and tracked the order. See [external client evidence](EXTERNAL_MCP.md).
+
+## Hosted verification · 27 December 2026
+
+On `0a3969a`, the hosted mobile Qwen conversation changed a quantity, required explicit ₹456 approval and returned exactly one receipt. The same order and its tracking updates were available after reload. Five hosted Chrome scenarios passed, including two-account group checkout, ingredient discovery, mild recommendations and personal token revocation. A separate keyboard check found a focus issue on closing Preferences.
+
+The [external MCP checks](EXTERNAL_MCP.md) covered the public gateway. The SQLite and TLS PostgreSQL 18 suites each passed 216/216, and all four Worker tests passed. The public sample result below is from the earlier locked run. Open the kitchen directly in a browser tab for checkout.
+
+## Earlier release checks · 26 December
+
+- The local release candidate (app `6d3ecf7`, tests `8c5e182`) passed 209/209 on SQLite and 209/209 on isolated TLS PostgreSQL 18. The frontend production build, 11 local Chrome scenarios and four gateway tests passed. Chrome used controlled adapters and manual ordering. Both themes were checked at widths of 320, 390, 768, 1280 and 1536 pixels.
+- [External client checks](EXTERNAL_MCP.md) passed 28/28 on disposable loopback HTTP with a test clock and 18/18 over local HTTPS with PostgreSQL. These developer simulations are separate from the organizer’s private evaluation. The deployed version may differ.
+
+- On the local Qwen controller at `b2d5c44`, the locked public sample produced **34/40** successes across 13 distinct opening messages, zero flagged violations or unauthorized orders, 1.6 tool calls per profile, mean 1.661 s, p95 3.828 s and estimated USD 0.003233 total. Six profiles classified infeasible are still counted as failures. See [method and comparison](EVALUATION.md).
+- Try “Paneer under ₹250” or “250 ke andar paneer dikhao”. After adding one paneer line, ask “Swap the paneer for something less spicy”. Available alternatives can be selected with “swap option 1”. The same-restaurant comparison preserves quantity and checks the cart version. Review the new total before approving.
+- Consolidated regression on `efc63a9` passed 198/198 on SQLite and 198/198 on disposable TLS PostgreSQL 18. After 1,017 seconds without application traffic, the public evaluator gateway returned a valid token in 23.16 s. Authenticated MCP initialization took 785 ms. The organizer timeout remains unknown. Four gateway tests passed separately.
+- The earlier `8b4c291` frontend passed its production build and nine local Chrome scenarios with controlled adapters. The mascot and illustrative menu tiles were generated for this project with OpenAI image generation. Actual availability, prices and listed allergens come from catalogue data.
+
+## Release evidence · 26 December 2026
+
+- On `68cbe80`, a hosted mobile session clarified a missing selection and an ambiguous restaurant, adjusted portions in Hinglish, displayed the tool trace, then produced one ₹456 receipt after explicit approval. Tracking and branch-specific history passed. Eight local Chrome scenarios passed.
+- Release `c186247` passed 180 SQLite tests and 13 focused TLS PostgreSQL tests. Its public gateway passed 18/18 external scenarios. The same evaluator bearer and receipt survived both deployments from `15afc31` through `3bd6c54`. The latter also passed a two-account group checkout with one host receipt and no guest order.
+- New developer-authored live Qwen checkout sets scored 12/14 and 11/12 under different controller versions. A separate six-case branch and availability check passed. [Evaluation details](EVALUATION.md) distinguish fresh results, replays and the earlier 34/40 public sample result.
+
+- Release `15afc31` passed 166 tests on SQLite and the same 166 on local TLS PostgreSQL from an isolated source archive. The clean frontend install and production build passed. Seven Chrome flows include a controlled speech fixture. The controlled test does not measure speech recognition accuracy.
+- Local HTTPS MCP passed 18/18 on PostgreSQL. A backup restored 120 restaurants, 3,000 dishes and ten simulated orders. On Render Singapore with Neon, an existing bearer and receipt survived deployment. Mobile contextual recommendations and restaurant clarification left the cart untouched.
+- Worker `e167ac00` and Render `15afc31` passed 18/18 [external scenarios](EXTERNAL_MCP.md). After 972 seconds idle the first token took 33.16 seconds. Earlier cold starts failed. Organizer timeouts, retries and redirect acceptance remain unknown. The gateway runs on demand without scheduled wake-ups.
+- On the previous release `936e733`, four gateway tests passed. Hosted mobile Chrome with Qwen verified a quantity change, no receipt before approval, one ₹456 receipt after approval, both history lookups and a pushed ACCEPTED update (29.9 seconds including setup).
 
 ### Historical checks on 22 December 2026
 
@@ -206,10 +223,4 @@ Configure `TWIGGY_ALLOWED_HOSTS` with the public hostname and `TWIGGY_ALLOWED_OR
 
 See [architecture](ARCHITECTURE.md) for the transaction details.
 
-## AI usage log
-
-| Where AI was used | How the work was checked |
-|---|---|
-| ChatGPT/Codex assisted with architecture, implementation, documentation and troubleshooting. | The release was checked with backend tests, browser automation, independent MCP clients and a clean setup. |
-| Groq Free GPT-OSS 20B and 120B were used in development to screen intent extraction. | Screening and blind development reports were tracked separately from the official evaluation. Catalogue queries, policy checks and approvals are enforced by application code. |
-| Hosted natural language uses Nebius Qwen. Browser quick commands use deterministic parsing. | The hosted checkout test confirmed zero orders before explicit approval and one after it. |
+</details>
